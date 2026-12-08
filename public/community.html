@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>커뮤니티 — FCOALWAYS</title>
+<meta name="description" content="FC온라인 유저 커뮤니티 — 자유, 팁·공략, 스쿼드 평가, 강화·뽑기 인증, 시세·이적, 질문 게시판">
+<meta name="theme-color" content="#0a0e13">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚽</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<main class="wrap">
+<div class="page-head row wrapable">
+  <div style="flex:1">
+    <div class="eyebrow">COMMUNITY</div>
+    <h1>커뮤니티</h1>
+    <p>로그인 없이 닉네임 + 비밀번호로 글을 쓰고 지울 수 있어요. 좋아요 5개 이상이면 인기글!</p>
+  </div>
+  <button class="btn primary" id="write-button">✏️ 글쓰기</button>
+</div>
+
+<div id="community-list-view">
+  <div class="board-tabs" id="board-tabs"></div>
+  <div class="row wrapable cm-toolbar">
+    <select class="select sm" id="sort-select" aria-label="정렬">
+      <option value="latest">최신순</option>
+      <option value="likes">좋아요순</option>
+      <option value="comments">댓글순</option>
+      <option value="views">조회순</option>
+    </select>
+    <span class="spacer"></span>
+    <form id="search-form" class="row" style="gap:6px">
+      <input class="input sm" name="query" placeholder="제목·내용·닉네임 검색" aria-label="게시글 검색">
+      <button class="btn sm">검색</button>
+    </form>
+  </div>
+  <div class="post-list card" id="post-list"><div class="skeleton" style="height:300px"></div></div>
+  <div class="pager" id="pager"></div>
+</div>
+
+<div id="community-post-view" class="hide"></div>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/community.js"></script>
+</body>
+</html>

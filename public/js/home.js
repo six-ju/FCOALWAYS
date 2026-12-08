@@ -10,6 +10,7 @@ import {
     emitRealtimeEvent,
     formatNumber,
     renderQuickSearchChips,
+    formatBP,
 } from './common.js';
 
 await renderLayout();
@@ -59,3 +60,32 @@ onRealtimeEvent('online', (onlineCount) => {
 });
 findElement('#cheer-up').onclick = () => emitRealtimeEvent('cheer:up');
 findElement('#cheer-down').onclick = () => emitRealtimeEvent('cheer:down');
+
+// ---------- 커뮤니티 최신글 ----------
+requestApi('/api/community/latest')
+    .then((latestPosts) => {
+        findElement('#home-board').innerHTML = latestPosts.length
+            ? latestPosts
+                  .map(
+                      (post) => `<a href="/community?id=${post.id}"><span class="t">${escapeHtml(post.title)}</span>${post.commentCount ? `<span class="cm-count">[${post.commentCount}]</span>` : ''}<span class="dim" style="font-size:12px">${escapeHtml(post.nickname)}</span></a>`,
+                  )
+                  .join('')
+            : '<div class="dim">아직 글이 없어요.</div>';
+    })
+    .catch(() => {
+        findElement('#home-board').innerHTML = '<div class="dim">불러오지 못했어요.</div>';
+    });
+
+// ---------- 시세 TOP (데이터센터 1강 시세 높은 순) ----------
+requestApi('/api/datacenter/players?sort=price')
+    .then((playerList) => {
+        findElement('#home-price-top').innerHTML = playerList
+            .slice(0, 6)
+            .map(
+                (player, rankIndex) => `<a href="/player?spid=${player.spid}"><span class="num dim" style="width:16px">${rankIndex + 1}</span>${createPlayerImageTag(player, { className: 'pl-img sm' })}<img class="pl-season" src="${player.seasonImageUrl}" alt=""><span class="t">${escapeHtml(player.name)}</span><b class="num" style="color:var(--gold)">${formatBP(player.bpByGrade[0])}</b></a>`,
+            )
+            .join('');
+    })
+    .catch(() => {
+        findElement('#home-price-top').innerHTML = '<div class="dim">시세를 불러오지 못했어요.</div>';
+    });

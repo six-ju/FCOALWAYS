@@ -4,6 +4,8 @@ const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
 const nexon = require('./lib/nexon');
+const datacenter = require('./lib/datacenter');
+const community = require('./lib/community');
 
 const app = express();
 const server = http.createServer(app);
@@ -11,7 +13,8 @@ const io = new Server(server);
 const PORT = process.env.PORT || 3000;
 
 app.disable('x-powered-by');
-app.use(express.json());
+app.set('trust proxy', 'loopback');
+app.use(express.json({ limit: '32kb' }));
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
 // 비동기 API 핸들러를 감싸 JSON 응답과 에러 처리를 공통화
@@ -22,8 +25,10 @@ const handleApi = (getResponseData) => async (req, res) => {
         const status = error.status || 500;
         if (status >= 500) console.error('[api]', req.originalUrl, error.message);
         let errorMessage = error.message || '서버 오류가 발생했어요.';
-        if (status === 400 || status === 404) errorMessage = '해당 닉네임의 구단주를 찾을 수 없어요.';
-        if (status === 429) errorMessage = '요청이 많아요. 잠시 후 다시 시도해 주세요.';
+        if (!error.isUserMessage) {
+            if (status === 400 || status === 404) errorMessage = '해당 닉네임의 구단주를 찾을 수 없어요.';
+            if (status === 429) errorMessage = '요청이 많아요. 잠시 후 다시 시도해 주세요.';
+        }
         res.status(status).json({ error: errorMessage });
     }
 };
@@ -106,6 +111,27 @@ app.get(
             limit: parseIntegerInRange(req.query.limit, 20, 1, 100),
         }),
     ),
+);
+
+// ---------- 데이터센터: 선수 스탯 · 강화 단계별 BP ----------
+const parseSpid = (rawSpid) => parseIntegerInRange(rawSpid, 0, 1, 9999999999);
+app.get('/api/datacenter/options', handleApi(() => datacenter.getDatacenterFilterOptions()));
+app.get('/api/datacenter/players', handleApi((req) => datacenter.searchDatacenterPlayers(req.query)));
+app.get('/api/datacenter/players/:spid', handleApi((req) => datacenter.getDatacenterPlayerDetail(parseSpid(req.params.spid), req.query.grade)));
+app.get('/api/datacenter/players/:spid/price', handleApi((req) => datacenter.getDatacenterPriceHistory(parseSpid(req.params.spid), req.query.grade)));
+
+// ---------- 커뮤니티 ----------
+const getClientKey = (req) => req.ip || req.socket.remoteAddress || 'unknown';
+app.get('/api/community/posts', handleApi((req) => community.listPosts(req.query)));
+app.get('/api/community/latest', handleApi(() => community.getLatestPosts(6)));
+app.get('/api/community/posts/:postId', handleApi((req) => community.getPost(req.params.postId, { countView: req.query.view !== '0' })));
+app.post('/api/community/posts', handleApi((req) => community.createPost(req.body || {}, getClientKey(req))));
+app.delete('/api/community/posts/:postId', handleApi((req) => community.deletePost(req.params.postId, req.body?.password)));
+app.post('/api/community/posts/:postId/like', handleApi((req) => community.togglePostLike(req.params.postId, getClientKey(req))));
+app.post('/api/community/posts/:postId/comments', handleApi((req) => community.addComment(req.params.postId, req.body || {}, getClientKey(req))));
+app.delete(
+    '/api/community/posts/:postId/comments/:commentId',
+    handleApi((req) => community.deleteComment(req.params.postId, req.params.commentId, req.body?.password)),
 );
 
 app.use('/api', (req, res) => res.status(404).json({ error: '존재하지 않는 API입니다.' }));

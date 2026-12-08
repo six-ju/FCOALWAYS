@@ -2,35 +2,66 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>선수 DB — FCOALWAYS</title>
-<meta name="description" content="FC온라인 전적 분석, 강화 효율 계산, 스쿼드 메이커, 선수 DB — FCOALWAYS">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>선수 검색 — FCOALWAYS</title>
+<meta name="description" content="FC온라인 선수 검색 — 시즌·포지션·리그·팀·국가·오버롤·급여·시세 필터, 강화 단계별 BP 시세와 전체 능력치">
 <meta name="theme-color" content="#0a0e13">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚽</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="/css/app.css">
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 </head>
 <body>
 <main class="wrap">
 <div class="page-head">
-  <div class="eyebrow">PLAYER DATABASE</div>
-  <h1>선수 DB</h1>
-  <p>넥슨 공식 메타의 모든 선수 카드를 검색하세요. 관심 선수는 별표로 모아두고 시세를 메모할 수 있어요.</p>
+  <div class="eyebrow">PLAYER SEARCH</div>
+  <h1>선수 검색</h1>
+  <p>공식 데이터센터 기준 능력치와 <b>1~13강 BP 시세</b>를 한 번에. 필터로 원하는 선수를 좁혀 보고, 최대 3명까지 스탯을 나란히 비교하세요.</p>
 </div>
-<div class="card" style="margin-bottom:16px">
-  <form class="row wrapable" id="p-form">
-    <input class="input" name="query" placeholder="선수 이름 (예: 손흥민, 호날두)" style="flex:1;min-width:200px" autocomplete="off">
-    <button class="btn primary">검색</button>
-    <button class="btn" type="button" id="p-favs">★ 관심 선수</button>
-  </form>
-  <div class="season-strip" id="season-strip" style="margin-top:12px"></div>
+
+<div class="ps-layout">
+  <aside class="filter-panel" id="filter-panel" aria-label="상세 필터">
+    <div class="filter-head">
+      <b>상세 필터</b>
+      <button type="button" class="btn sm ghost" id="filter-reset">초기화</button>
+      <button type="button" class="btn icon sm ghost filter-close" id="filter-close" aria-label="필터 닫기">✕</button>
+    </div>
+    <div class="filter-body" id="filter-body">
+      <div class="filter-loading"><div class="spinner"></div></div>
+    </div>
+    <div class="filter-foot">
+      <button type="button" class="btn primary" id="filter-apply" style="width:100%">검색하기</button>
+    </div>
+  </aside>
+
+  <section class="ps-main">
+    <form class="ps-bar card" id="ps-form" autocomplete="off">
+      <input class="input" name="query" placeholder="선수 이름 (예: 손흥민)" aria-label="선수 이름">
+      <select class="select" name="grade" aria-label="강화 단계"></select>
+      <select class="select" name="sort" aria-label="정렬">
+        <option value="">기본 정렬</option>
+        <option value="ovr">오버롤 높은 순</option>
+        <option value="price">시세 높은 순</option>
+        <option value="priceAsc">시세 낮은 순</option>
+        <option value="salary">급여 높은 순</option>
+        <option value="salaryAsc">급여 낮은 순</option>
+        <option value="rating">유저 평점 순</option>
+        <option value="value">가성비 (BP당 OVR)</option>
+      </select>
+      <button type="button" class="btn filter-open" id="filter-open">필터 <span class="count-dot hide" id="filter-count"></span></button>
+      <button class="btn primary">검색</button>
+    </form>
+    <div class="active-filters" id="active-filters"></div>
+    <div class="row wrapable ps-meta">
+      <span class="muted" id="ps-count">이름을 입력하거나 필터를 골라 검색하세요.</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn sm" id="ps-favorites">★ 관심 선수</button>
+    </div>
+    <div class="ps-list" id="ps-results"></div>
+  </section>
 </div>
-<div class="row" style="margin-bottom:10px"><span class="muted" id="p-count"></span></div>
-<div class="p-grid" id="p-grid"></div>
-<div style="text-align:center;margin-top:18px"><button class="btn hide" id="p-more">더 보기</button></div>
+<div class="compare-dock hide" id="compare-dock"></div>
 </main>
 <script src="/socket.io/socket.io.js"></script>
 <script type="module" src="/js/players.js"></script>

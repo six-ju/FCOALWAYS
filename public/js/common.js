@@ -9,8 +9,13 @@ const HTML_ESCAPE_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;',
 export const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (character) => HTML_ESCAPE_MAP[character]);
 
 // ---------- API ----------
-export async function requestApi(path) {
-    const response = await fetch(path);
+export async function requestApi(path, { method = 'GET', body } = {}) {
+    const requestOptions = { method };
+    if (body !== undefined) {
+        requestOptions.headers = { 'content-type': 'application/json' };
+        requestOptions.body = JSON.stringify(body);
+    }
+    const response = await fetch(path, requestOptions);
     let responseBody = null;
     try {
         responseBody = await response.json();
@@ -81,6 +86,15 @@ export function createSeasonIconTag(seasonById, seasonId) {
 
 export const POSITION_NAMES = ['GK', 'SW', 'RWB', 'RB', 'RCB', 'CB', 'LCB', 'LB', 'LWB', 'RDM', 'CDM', 'LDM', 'RM', 'RCM', 'CM', 'LCM', 'LM', 'RAM', 'CAM', 'LAM', 'RF', 'CF', 'LF', 'RW', 'RS', 'ST', 'LS', 'LW', 'SUB'];
 export const SUBSTITUTE_POSITION = 28;
+
+// ---------- 강화 (2024.12 업데이트로 13강까지 확장) ----------
+export const MAX_GRADE = 13;
+// 1강 대비 누적 OVR 상승치 (넥슨 공지 기준) — 인덱스 = 강화 단계 - 1
+export const OVR_BONUS_BY_GRADE = [0, 1, 2, 4, 6, 8, 11, 15, 17, 19, 21, 24, 27];
+// 강화 부스트 100% 기준 성공 확률 — 인덱스 0 = 1강→2강
+export const OFFICIAL_SUCCESS_RATES = [100, 81, 64, 50, 26, 15, 7, 5, 4, 3, 2, 1];
+export const GRADE_LIST = Array.from({ length: MAX_GRADE }, (_, gradeIndex) => gradeIndex + 1);
+export const createGradeBadge = (grade) => `<span class="grade grade-${grade}">${grade}</span>`;
 
 export const MATCH_TYPES = [
     { id: 50, name: '공식경기' },
@@ -194,12 +208,24 @@ export const goToUserPage = (nickname) => {
 const NAVIGATION_ITEMS = [
     ['/', '홈'],
     ['/user', '전적 검색'],
+    ['/players', '선수 검색'],
+    ['/upgrade', '강화 시뮬'],
+    ['/cash', '현질 효율'],
+    ['/squad', '스쿼드'],
     ['/compare', '유저 비교'],
-    ['/upgrade', '강화 시뮬레이터'],
-    ['/squad', '스쿼드 메이커'],
-    ['/players', '선수 DB'],
+    ['/community', '커뮤니티'],
     ['/about', '소개'],
 ];
+// 모바일 하단 탭바 (자주 쓰는 5개)
+const MOBILE_TAB_ITEMS = [
+    ['/user', '전적', '📊'],
+    ['/players', '선수', '🔎'],
+    ['/upgrade', '강화', '⚡'],
+    ['/cash', '현질', '💎'],
+    ['/community', '커뮤니티', '💬'],
+];
+// 상세 페이지는 상위 메뉴를 활성 표시
+const PARENT_PATH_BY_PATH = { '/player': '/players' };
 export const SEARCH_ICON_SVG =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
 
@@ -211,7 +237,8 @@ export const emitRealtimeEvent = (eventName) => realtimeSocket?.emit(eventName);
 
 /** 모든 페이지 공통: 헤더 · 푸터 · 데모 배너 · 실시간 접속자 */
 export async function renderLayout() {
-    const currentPath = location.pathname.replace(/\.html$/, '').replace(/\/index$/, '/') || '/';
+    const normalizedPath = location.pathname.replace(/\.html$/, '').replace(/\/index$/, '/') || '/';
+    const currentPath = PARENT_PATH_BY_PATH[normalizedPath] || normalizedPath;
 
     const headerElement = document.createElement('header');
     headerElement.className = 'site-header';
@@ -233,10 +260,17 @@ export async function renderLayout() {
     footerElement.className = 'site-footer';
     footerElement.innerHTML = `
         <div class="wrap">
-            <div>© ${new Date().getFullYear()} FCOALWAYS · Data based on <a href="https://openapi.nexon.com" target="_blank" rel="noopener">NEXON Open API</a></div>
+            <div>© ${new Date().getFullYear()} FCOALWAYS · Data based on <a href="https://openapi.nexon.com" target="_blank" rel="noopener">NEXON Open API</a> · 선수 스탯/시세: <a href="https://fconline.nexon.com/datacenter" target="_blank" rel="noopener">FC온라인 데이터센터</a></div>
             <div>FCOALWAYS는 NEXON · EA SPORTS와 관련 없는 팬 사이트입니다. 게임 이미지 저작권은 각 권리자에게 있습니다.</div>
         </div>`;
     document.body.append(footerElement);
+
+    const mobileTabBarElement = document.createElement('nav');
+    mobileTabBarElement.className = 'mobile-tabbar';
+    mobileTabBarElement.innerHTML = MOBILE_TAB_ITEMS.map(
+        ([href, label, iconText]) => `<a href="${href}" class="${currentPath === href ? 'active' : ''}"><span class="ti">${iconText}</span><span>${label}</span></a>`,
+    ).join('');
+    document.body.append(mobileTabBarElement);
 
     // 데모 모드 배너
     requestApi('/api/status')
@@ -245,7 +279,7 @@ export async function renderLayout() {
             const bannerElement = document.createElement('div');
             bannerElement.className = 'demo-banner';
             bannerElement.innerHTML =
-                '데모 모드 — 전적·거래 기록은 샘플 데이터입니다. 실데이터는 <code>.env</code>에 <code>NEXON_API_KEY</code>를 설정하세요. (선수/시즌 정보는 실제 데이터)';
+                '데모 모드 — 전적·거래 기록은 샘플 데이터예요.<span class="demo-extra"> 실데이터는 <code>.env</code>에 <code>NEXON_API_KEY</code>를 설정하세요.</span> (선수 스탯·시세는 실제 데이터)';
             headerElement.after(bannerElement);
         })
         .catch(() => {});
@@ -290,7 +324,7 @@ export function openPlayerPicker({ title = '선수 검색', withGrade = false, g
         let selectedGrade = grade;
         const gradeButtonsHtml = withGrade
             ? `<div class="row wrapable" style="margin-top:12px;gap:6px"><span class="muted" style="font-size:13px;font-weight:600">강화</span>${Array.from(
-                  { length: 10 },
+                  { length: MAX_GRADE },
                   (_, gradeIndex) =>
                       `<button type="button" class="grade grade-${gradeIndex + 1}" data-grade="${gradeIndex + 1}" style="border:0;cursor:pointer;height:26px;min-width:30px;opacity:${gradeIndex + 1 === grade ? 1 : 0.35}">${gradeIndex + 1}</button>`,
               ).join('')}</div>`

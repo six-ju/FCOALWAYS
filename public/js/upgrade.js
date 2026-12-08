@@ -11,6 +11,10 @@ import {
     formatNumber,
     getPlayerActionUrl,
     getPlayerFaceUrl,
+    escapeHtml,
+    MAX_GRADE,
+    OVR_BONUS_BY_GRADE,
+    OFFICIAL_SUCCESS_RATES,
 } from './common.js';
 
 await renderLayout();
@@ -18,21 +22,25 @@ const Chart = window.Chart;
 Chart.defaults.color = '#8d9bab';
 Chart.defaults.borderColor = '#1f2a36';
 
-// 단계 n → n+1 기준 성공 확률(게이지 5칸). 커뮤니티 참고치 — 화면에서 수정 가능.
-const DEFAULT_SUCCESS_RATES = [100, 81, 64, 50, 26, 15, 7, 4, 2];
-// 강화 단계별 OVR 보너스 (1카 ~ 10카)
-const OVR_BONUS_BY_GRADE = [0, 1, 2, 4, 6, 8, 11, 15, 19, 24];
-const MAX_GRADE = 10;
-const MAX_GAUGE = 5;
+// 단계 n → n+1 성공 확률 (강화 부스트 게이지 100% 기준) — 넥슨 공식 공지(26.4 기준) 값, 화면에서 수정 가능
+const DEFAULT_SUCCESS_RATES = OFFICIAL_SUCCESS_RATES;
+const RATE_STORAGE_KEY = 'rates13'; // 10강 시절 저장값과 섞이지 않도록 새 키 사용
+// 부스트 게이지는 10% 단위 (실제 확률 = 기준 확률 × 게이지 %)
+const MAX_GAUGE = 10;
+const GAUGE_PERCENT_PER_STEP = 10;
 const MAX_LOG_COUNT = 100;
 const SIMULATION_RUNS = 10000;
 const MAX_TRIES_PER_RUN = 20000;
 const MAX_AUTO_TRIES = 5000;
 
-const getCardTier = (grade) => (grade >= 8 ? 'gold' : grade >= 5 ? 'silver' : grade >= 2 ? 'bronze' : 'none');
+const getCardTier = (grade) => (grade >= 11 ? 'red' : grade >= 8 ? 'gold' : grade >= 5 ? 'silver' : grade >= 2 ? 'bronze' : 'none');
+const readSavedRates = () => {
+    const savedRates = localStore.get(RATE_STORAGE_KEY, null);
+    return Array.isArray(savedRates) && savedRates.length === MAX_GRADE - 1 ? savedRates : DEFAULT_SUCCESS_RATES.slice();
+};
 
 const simulatorState = {
-    successRates: localStore.get('rates', DEFAULT_SUCCESS_RATES).slice(0, 9),
+    successRates: readSavedRates(),
     currentGrade: 1,
     gaugeCount: MAX_GAUGE,
     upgradeLog: [],
@@ -40,6 +48,8 @@ const simulatorState = {
     successCount: 0,
     failCount: 0,
     selectedPlayer: null,
+    selectedPlayerPrices: [], // 강화 단계별 BP 시세 (데이터센터)
+    selectedPlayerBaseOvr: 0,
 };
 
 /** 현재 단계에서 다음 단계로 갈 실제 성공 확률(%) = 기준 확률 × 게이지 비율 */
@@ -67,7 +77,10 @@ gradeStepContainer.onclick = (event) => {
 };
 
 const gaugeContainer = findElement('#gauge');
-gaugeContainer.innerHTML = Array.from({ length: MAX_GAUGE }, (_, gaugeIndex) => `<button data-gauge="${gaugeIndex + 1}" aria-label="${gaugeIndex + 1}칸"></button>`).join('');
+gaugeContainer.innerHTML = Array.from(
+    { length: MAX_GAUGE },
+    (_, gaugeIndex) => `<button data-gauge="${gaugeIndex + 1}" aria-label="게이지 ${(gaugeIndex + 1) * GAUGE_PERCENT_PER_STEP}%"></button>`,
+).join('');
 gaugeContainer.onclick = (event) => {
     const gaugeButton = event.target.closest('button');
     if (!gaugeButton) return;
@@ -78,11 +91,11 @@ gaugeContainer.onclick = (event) => {
 const createGradeOptionsHtml = (fromGrade, toGrade, selectedGrade) =>
     Array.from({ length: toGrade - fromGrade + 1 }, (_, offset) => {
         const grade = fromGrade + offset;
-        return `<option value="${grade}" ${grade === selectedGrade ? 'selected' : ''}>${grade}카</option>`;
+        return `<option value="${grade}" ${grade === selectedGrade ? 'selected' : ''}>${grade}강</option>`;
     }).join('');
-findElement('#target').innerHTML = createGradeOptionsHtml(2, 10, 8);
-findElement('#e-from').innerHTML = createGradeOptionsHtml(1, 9, 1);
-findElement('#e-to').innerHTML = createGradeOptionsHtml(2, 10, 8);
+findElement('#target').innerHTML = createGradeOptionsHtml(2, MAX_GRADE, 8);
+findElement('#e-from').innerHTML = createGradeOptionsHtml(1, MAX_GRADE - 1, 1);
+findElement('#e-to').innerHTML = createGradeOptionsHtml(2, MAX_GRADE, 8);
 
 function renderSimulator() {
     const { currentGrade, gaugeCount, totalTries, successCount, failCount } = simulatorState;
@@ -93,13 +106,18 @@ function renderSimulator() {
         if (buttonGrade === currentGrade) gradeButton.classList.add('cur');
     });
     findElements('#gauge button').forEach((gaugeButton) => gaugeButton.classList.toggle('on', Number(gaugeButton.dataset.gauge) <= gaugeCount));
-    findElement('#gauge-v').textContent = `${gaugeCount}칸`;
+    findElement('#gauge-v').textContent = `${gaugeCount * GAUGE_PERCENT_PER_STEP}%`;
 
     findElement('#fc-card').dataset.tier = getCardTier(currentGrade);
     const gradeBadge = findElement('#card-grade');
     gradeBadge.className = `gr grade grade-${currentGrade}`;
     gradeBadge.textContent = currentGrade;
-    findElement('#card-ovr').textContent = `+${OVR_BONUS_BY_GRADE[currentGrade - 1]}`;
+    findElement('#card-ovr').textContent = simulatorState.selectedPlayerBaseOvr
+        ? simulatorState.selectedPlayerBaseOvr + OVR_BONUS_BY_GRADE[currentGrade - 1]
+        : `+${OVR_BONUS_BY_GRADE[currentGrade - 1]}`;
+    findElement('#card-ovr-label').textContent = simulatorState.selectedPlayerBaseOvr ? 'OVR' : 'OVR 보너스';
+    const currentGradePrice = simulatorState.selectedPlayerPrices[currentGrade - 1];
+    findElement('#card-price').textContent = currentGradePrice ? `${currentGrade}강 시세 ${formatBP(currentGradePrice)}` : '';
     findElement('#rate-now').textContent = currentGrade >= MAX_GRADE ? 'MAX' : `${+getSuccessRate(currentGrade).toFixed(2)}%`;
 
     findElement('#s-total').textContent = formatNumber(totalTries);
@@ -163,11 +181,11 @@ function playResultEffect(isSuccess, message) {
 }
 
 findElement('#do-one').onclick = () => {
-    if (simulatorState.currentGrade >= MAX_GRADE) return showToast('이미 최고 단계(10카)예요!');
+    if (simulatorState.currentGrade >= MAX_GRADE) return showToast(`이미 최고 단계(${MAX_GRADE}강)예요!`);
     const fromGrade = simulatorState.currentGrade;
     const isSuccess = tryUpgradeOnce();
     const toGrade = simulatorState.currentGrade;
-    playResultEffect(isSuccess, isSuccess ? `🎉 강화 성공! ${fromGrade}카 → ${toGrade}카` : `💥 강화 실패… ${fromGrade}카 → ${toGrade}카`);
+    playResultEffect(isSuccess, isSuccess ? `🎉 강화 성공! ${fromGrade}강 → ${toGrade}강` : `💥 강화 실패… ${fromGrade}강 → ${toGrade}강`);
     renderSimulator();
     renderUpgradeLog();
 };
@@ -184,7 +202,7 @@ findElement('#do-auto').onclick = () => {
         tryCount++;
     }
     const reachedTarget = simulatorState.currentGrade >= targetGrade;
-    playResultEffect(reachedTarget, reachedTarget ? `🏆 ${tryCount.toLocaleString()}번 시도 끝에 ${targetGrade}카 달성!` : `${MAX_AUTO_TRIES.toLocaleString()}회 시도에도 실패했어요…`);
+    playResultEffect(reachedTarget, reachedTarget ? `🏆 ${tryCount.toLocaleString()}번 시도 끝에 ${targetGrade}강 달성!` : `${MAX_AUTO_TRIES.toLocaleString()}회 시도에도 실패했어요…`);
     renderSimulator();
     renderUpgradeLog();
 };
@@ -197,8 +215,51 @@ findElement('#do-reset').onclick = () => {
 };
 
 // ---------- 선수 선택 ----------
+/** 선수의 강화 단계별 시세를 불러와 카드/효율 계산기 입력에 반영 */
+async function loadSelectedPlayerPrices(player) {
+    simulatorState.selectedPlayerPrices = [];
+    simulatorState.selectedPlayerBaseOvr = 0;
+    try {
+        const playerList = await requestApi(`/api/datacenter/players?name=${encodeURIComponent(player.name)}`);
+        const matchedPlayer = playerList.find((candidatePlayer) => candidatePlayer.spid === player.spid);
+        if (!matchedPlayer || simulatorState.selectedPlayer?.spid !== player.spid) return;
+        simulatorState.selectedPlayerPrices = matchedPlayer.bpByGrade;
+        simulatorState.selectedPlayerBaseOvr = matchedPlayer.ovr; // 목록은 1강 기준
+        fillEfficiencyPrices();
+        renderSelectedPlayerPriceStrip();
+        renderSimulator();
+    } catch {
+        showToast('시세 정보를 불러오지 못했어요. 가격은 직접 입력해 주세요.');
+    }
+}
+
+function renderSelectedPlayerPriceStrip() {
+    const priceStripElement = findElement('#price-strip');
+    const gradePrices = simulatorState.selectedPlayerPrices;
+    if (!gradePrices.some(Boolean)) {
+        priceStripElement.innerHTML = '';
+        return;
+    }
+    priceStripElement.innerHTML = `<div class="muted" style="font-size:12px;font-weight:700;margin:10px 0 6px">단계별 시세 (데이터센터)</div>
+        <div class="price-strip">${gradePrices
+            .map((gradePrice, gradeIndex) => `<span><b class="grade grade-${gradeIndex + 1}">${gradeIndex + 1}</b><span class="num">${gradePrice ? formatBP(gradePrice) : '-'}</span></span>`)
+            .join('')}</div>`;
+}
+
+/** 효율 계산기의 시작 카드 / 완제 시세를 선택 선수 시세로 채운다 */
+function fillEfficiencyPrices() {
+    const gradePrices = simulatorState.selectedPlayerPrices;
+    if (!gradePrices.some(Boolean)) return;
+    const fromGrade = Number(findElement('#e-from').value);
+    const toGrade = Number(findElement('#e-to').value);
+    if (gradePrices[fromGrade - 1]) findElement('#e-base').value = gradePrices[fromGrade - 1].toLocaleString('ko-KR');
+    if (gradePrices[toGrade - 1]) findElement('#e-market').value = gradePrices[toGrade - 1].toLocaleString('ko-KR');
+}
+findElements('#e-from, #e-to').forEach((selectElement) => selectElement.addEventListener('change', fillEfficiencyPrices));
+
 async function selectPlayer(player) {
     simulatorState.selectedPlayer = player;
+    loadSelectedPlayerPrices(player);
     const { seasonById } = await loadSeasons();
     const season = seasonById.get(player.seasonId);
     const cardImage = findElement('#card-img');
@@ -216,7 +277,14 @@ findElement('#pick-player').onclick = async () => {
     const pickedPlayer = await openPlayerPicker({ title: '강화할 선수 선택' });
     if (pickedPlayer) selectPlayer(pickedPlayer);
 };
-const spidFromUrl = new URLSearchParams(location.search).get('spid');
+const urlParams = new URLSearchParams(location.search);
+const spidFromUrl = urlParams.get('spid');
+const gradeFromUrl = Number(urlParams.get('grade'));
+if (gradeFromUrl >= 1 && gradeFromUrl < MAX_GRADE) {
+    simulatorState.currentGrade = gradeFromUrl;
+    findElement('#e-from').value = String(gradeFromUrl);
+    findElement('#e-to').value = String(Math.min(MAX_GRADE, Math.max(gradeFromUrl + 1, 8)));
+}
 if (spidFromUrl) {
     requestApi(`/api/players/by-spid?ids=${encodeURIComponent(spidFromUrl)}`)
         .then(([player]) => player && selectPlayer(player))
@@ -231,6 +299,7 @@ function renderRateTable() {
                 <td><span class="grade grade-${rateIndex + 1}">${rateIndex + 1}</span> → <span class="grade grade-${rateIndex + 2}">${rateIndex + 2}</span></td>
                 <td class="r"><input type="number" min="0" max="100" step="0.1" value="${successRate}" data-rate-index="${rateIndex}"> %</td>
                 <td class="r num">+${OVR_BONUS_BY_GRADE[rateIndex + 1]}</td>
+                <td class="r num dim">${successRate > 0 ? (100 / successRate).toFixed(1) + '회' : '-'}</td>
             </tr>`,
         )
         .join('');
@@ -241,12 +310,12 @@ findElement('#rate-body').addEventListener('change', (event) => {
     const newRate = Math.max(0, Math.min(100, Number(event.target.value) || 0));
     event.target.value = newRate;
     simulatorState.successRates[Number(rateIndex)] = newRate;
-    localStore.set('rates', simulatorState.successRates);
+    localStore.set(RATE_STORAGE_KEY, simulatorState.successRates);
     renderSimulator();
 });
 findElement('#rate-reset').onclick = () => {
     simulatorState.successRates = DEFAULT_SUCCESS_RATES.slice();
-    localStore.set('rates', simulatorState.successRates);
+    localStore.set(RATE_STORAGE_KEY, simulatorState.successRates);
     renderRateTable();
     renderSimulator();
     showToast('기본 확률로 복원했어요');
@@ -292,7 +361,7 @@ findElement('#e-run').onclick = () => {
 
     const dropsOnFail = findElement('#e-fail').value === 'down';
     const baseCardPrice = readNumberInput('#e-base');
-    const materialCostPerTry = readNumberInput('#e-mat') * simulatorState.gaugeCount;
+    const materialCostPerTry = readNumberInput('#e-mat') * ((simulatorState.gaugeCount * GAUGE_PERCENT_PER_STEP) / 100);
     const marketPrice = readNumberInput('#e-market');
 
     const { tryCounts, unreachedRuns } = simulateTryCounts(fromGrade, toGrade, successProbabilityByGrade, dropsOnFail);
@@ -302,8 +371,8 @@ findElement('#e-run').onclick = () => {
     const averageCost = getTotalCost(averageTryCount);
     const hasCostInput = baseCardPrice > 0 || materialCostPerTry > 0;
 
-    let verdictHtml = `<div class="verdict"><div class="muted">가격을 입력하면 <b style="color:var(--text)">직접 강화 vs 완제 구매</b> 판정까지 보여드려요.</div></div>`;
-    if (marketPrice > 0 && hasCostInput) {
+    let verdictHtml = `<div class="verdict"><div class="muted">${materialCostPerTry > 0 ? '완제 시세를' : '<b style="color:var(--text)">1회 시도 재료비</b>를'} 입력하면 <b style="color:var(--text)">직접 강화 vs 완제 구매</b> 판정까지 보여드려요.</div></div>`;
+    if (marketPrice > 0 && materialCostPerTry > 0) {
         const savedAmount = marketPrice - averageCost;
         const isUpgradeCheaper = savedAmount >= 0;
         const cheaperRunCount = tryCounts.filter((tryCount) => getTotalCost(tryCount) <= marketPrice).length;
@@ -325,7 +394,7 @@ findElement('#e-run').onclick = () => {
 
     findElement('#e-out').innerHTML = `
         <div class="card grid" style="gap:14px">
-            <div class="card-title" style="margin:0">${fromGrade}카 → ${toGrade}카 · 게이지 ${simulatorState.gaugeCount}칸 · ${SIMULATION_RUNS.toLocaleString()}회 결과</div>
+            <div class="card-title" style="margin:0">${fromGrade}강 → ${toGrade}강 · 부스트 ${simulatorState.gaugeCount * GAUGE_PERCENT_PER_STEP}% · ${SIMULATION_RUNS.toLocaleString()}회 결과</div>
             <div class="grid g-4" style="gap:10px">
                 <div class="tile"><div class="k">평균 시도</div><div class="v num">${averageTryCount.toFixed(1)}<small>회</small></div></div>
                 <div class="tile"><div class="k">중앙값 (50%)</div><div class="v num">${getTryCountAtPercentile(0.5)}<small>회</small></div></div>

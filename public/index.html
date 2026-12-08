@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>FCOALWAYS — FC온라인 전적 · 강화 · 스쿼드</title>
 <meta name="description" content="FC온라인 전적 분석, 강화 효율 계산, 스쿼드 메이커, 선수 DB — FCOALWAYS">
 <meta name="theme-color" content="#0a0e13">
@@ -18,7 +18,7 @@
 <section class="hero">
   <div class="eyebrow">FC ONLINE · ALWAYS ON</div>
   <h1>내 경기를 이해하고,<br><em>내 BP를 아끼는</em> 곳</h1>
-  <p>전적 분석부터 강화 기대 비용, 스쿼드 공유까지. 로그인 없이 바로.</p>
+  <p>전적 분석, 1~13강 실시간 시세, 강화·현질 시뮬레이션, 커뮤니티까지. 로그인 없이 바로.</p>
   <form class="search-xl" id="hero-search" role="search">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     <input name="nickname" placeholder="구단주 닉네임을 입력하세요" autocomplete="off" aria-label="구단주 닉네임" autofocus>
@@ -28,10 +28,14 @@
 </section>
 
 <section class="tools">
-  <a class="tool" href="/user" style="--glow:rgba(25,230,140,.12)"><div class="ico">📊</div><h3>전적 분석</h3><p>승률·폼·득점 시간대·슈팅맵·선수 기여도</p></a>
-  <a class="tool" href="/upgrade" style="--glow:rgba(242,193,78,.14)"><span class="tag">HOT</span><div class="ico">⭐</div><h3>강화 시뮬 & 효율</h3><p>직접 강화 vs 완제 구매, 1만 회 시뮬 판정</p></a>
-  <a class="tool" href="/squad" style="--glow:rgba(77,163,255,.14)"><div class="ico">🧩</div><h3>스쿼드 메이커</h3><p>포메이션 9종, 링크 하나로 공유</p></a>
-  <a class="tool" href="/compare" style="--glow:rgba(255,84,104,.12)"><span class="tag">NEW</span><div class="ico">⚔️</div><h3>유저 비교</h3><p>친구와 6개 지표 레이더 대결</p></a>
+  <a class="tool" href="/user" style="--glow:rgba(25,230,140,.12)"><div class="ico">📊</div><h3>전적 분석</h3><p>승률·폼·득점 시간대·슈팅맵·MOM</p></a>
+  <a class="tool" href="/players" style="--glow:rgba(77,163,255,.14)"><span class="tag">NEW</span><div class="ico">🔎</div><h3>선수 검색</h3><p>34개 능력치 · 1~13강 BP 시세 · 스탯 비교</p></a>
+  <a class="tool" href="/upgrade" style="--glow:rgba(242,193,78,.14)"><span class="tag">13강</span><div class="ico">⚡</div><h3>강화 시뮬 & 효율</h3><p>공식 확률 · 실시세 연동 1만 회 판정</p></a>
+  <a class="tool" href="/cash" style="--glow:rgba(255,79,163,.14)"><span class="tag">NEW</span><div class="ico">💎</div><h3>현질 효율</h3><p>1,000원당 BP · 팩 개봉 시뮬레이션</p></a>
+  <a class="tool" href="/squad" style="--glow:rgba(77,163,255,.14)"><div class="ico">🧩</div><h3>스쿼드 메이커</h3><p>포메이션 9종 · 스쿼드 가치 · 링크 공유</p></a>
+  <a class="tool" href="/compare" style="--glow:rgba(255,84,104,.12)"><div class="ico">⚔️</div><h3>유저 비교</h3><p>친구와 6개 지표 레이더 대결</p></a>
+  <a class="tool" href="/community" style="--glow:rgba(25,230,140,.12)"><span class="tag">NEW</span><div class="ico">💬</div><h3>커뮤니티</h3><p>팁·스쿼드 평가·강화 인증</p></a>
+  <a class="tool" href="https://fconline.nexon.com/news/notice/list" target="_blank" rel="noopener"><div class="ico">📢</div><h3>공식 공지 ↗</h3><p>점검·패치·이벤트 소식</p></a>
 </section>
 
 <section class="grid g-2">
@@ -47,10 +51,15 @@
   </div>
 </section>
 
-<section class="grid g-3" style="margin-top:16px">
-  <a class="card" href="/players"><div class="card-title">선수 DB <small>9만+ 카드</small></div><p class="muted" style="margin:0">이름·시즌으로 찾고, 관심 선수 시세를 메모해 추이를 그래프로.</p></a>
-  <a class="card" href="https://fconline.nexon.com/news/notice/list" target="_blank" rel="noopener"><div class="card-title">공식 공지 바로가기 <small>↗</small></div><p class="muted" style="margin:0">점검·패치·이벤트 소식은 FC온라인 공식 홈페이지에서.</p></a>
-  <a class="card" href="/about"><div class="card-title">FCOALWAYS v2 <small>리뉴얼</small></div><p class="muted" style="margin:0">무엇이 바뀌었는지, 앞으로 무엇이 추가될지 확인하세요.</p></a>
+<section class="grid g-2" style="margin-top:16px">
+  <div class="card">
+    <div class="card-title">커뮤니티 최신글 <a class="btn sm ghost" href="/community">전체 보기 ›</a></div>
+    <div class="home-board" id="home-board"><div class="skeleton" style="height:180px"></div></div>
+  </div>
+  <div class="card">
+    <div class="card-title">시세 TOP <small>1강 기준 · 데이터센터</small><a class="btn sm ghost" href="/players?sort=price">더 보기 ›</a></div>
+    <div class="home-board" id="home-price-top"><div class="skeleton" style="height:180px"></div></div>
+  </div>
 </section>
 </main>
 <script src="/socket.io/socket.io.js"></script>

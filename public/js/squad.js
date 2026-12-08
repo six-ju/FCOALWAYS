@@ -9,6 +9,8 @@ import {
     openPlayerPicker,
     createPlayerImageTag,
     openModal,
+    formatBP,
+    MAX_GRADE,
 } from './common.js';
 
 await renderLayout();
@@ -55,7 +57,7 @@ function decodeSquadFromUrl(encodedText) {
         slots: Array.from({ length: SLOT_COUNT }, (_, slotIndex) => {
             const compactSlot = compactSquad.s?.[slotIndex];
             if (!compactSlot) return null;
-            return { spid: Number(compactSlot[0]), grade: Math.max(1, Math.min(10, Number(compactSlot[1]) || 1)) };
+            return { spid: Number(compactSlot[0]), grade: Math.max(1, Math.min(MAX_GRADE, Number(compactSlot[1]) || 1)) };
         }),
     };
 }
@@ -112,8 +114,43 @@ function renderPitch() {
     renderSquadSummary();
 }
 
+// ---------- 스쿼드 가치 (데이터센터 강화 단계별 시세 합) ----------
+const gradePricesBySpid = new Map();
+let latestValueRequestId = 0;
+
+async function loadGradePrices(spid) {
+    if (gradePricesBySpid.has(spid)) return gradePricesBySpid.get(spid);
+    const playerInfo = playerInfoBySpid.get(spid);
+    if (!playerInfo) return [];
+    try {
+        const playerList = await requestApi(`/api/datacenter/players?name=${encodeURIComponent(playerInfo.name)}`);
+        const gradePrices = playerList.find((player) => player.spid === spid)?.bpByGrade || [];
+        gradePricesBySpid.set(spid, gradePrices);
+        return gradePrices;
+    } catch {
+        return [];
+    }
+}
+
+async function renderSquadValue() {
+    const valueElement = findElement('#sum-value');
+    const filledSlots = currentSquad.slots.filter(Boolean);
+    if (!filledSlots.length) {
+        valueElement.textContent = '0';
+        return;
+    }
+    const valueRequestId = ++latestValueRequestId;
+    valueElement.innerHTML = '<span class="dim" style="font-size:14px">계산 중…</span>';
+    const slotPrices = await Promise.all(filledSlots.map(async (slot) => (await loadGradePrices(slot.spid))[slot.grade - 1] || 0));
+    if (valueRequestId !== latestValueRequestId) return;
+    const totalValue = slotPrices.reduce((sum, slotPrice) => sum + slotPrice, 0);
+    const pricedSlotCount = slotPrices.filter(Boolean).length;
+    valueElement.innerHTML = `${formatBP(totalValue)}${pricedSlotCount < filledSlots.length ? `<small>${filledSlots.length - pricedSlotCount}명 시세 없음</small>` : ''}`;
+}
+
 function renderSquadSummary() {
     const filledSlots = currentSquad.slots.filter(Boolean);
+    renderSquadValue();
     findElement('#sum-count').innerHTML = `${filledSlots.length}<small>/${SLOT_COUNT}</small>`;
     findElement('#sum-grade').textContent = filledSlots.reduce((gradeSum, slot) => gradeSum + slot.grade, 0);
 
@@ -150,7 +187,7 @@ findElement('#pitch').addEventListener('click', (event) => {
 function openSlotEditor(slotIndex, slot, positionName) {
     const playerInfo = playerInfoBySpid.get(slot.spid);
     const gradeButtonsHtml = Array.from(
-        { length: 10 },
+        { length: MAX_GRADE },
         (_, gradeIndex) =>
             `<button class="grade grade-${gradeIndex + 1}" data-grade="${gradeIndex + 1}" style="border:0;cursor:pointer;height:28px;min-width:32px;opacity:${gradeIndex + 1 === slot.grade ? 1 : 0.35}">${gradeIndex + 1}</button>`,
     ).join('');
