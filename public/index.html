@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FCOALWAYS — FC온라인 전적 · 강화 · 스쿼드</title>
+<meta name="description" content="FC온라인 전적 분석, 강화 효율 계산, 스쿼드 메이커, 선수 DB — FCOALWAYS">
+<meta name="theme-color" content="#0a0e13">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚽</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/css/app.css">
+
+</head>
+<body>
+<main class="wrap">
+<section class="hero">
+  <div class="eyebrow">FC ONLINE · ALWAYS ON</div>
+  <h1>내 경기를 이해하고,<br><em>내 BP를 아끼는</em> 곳</h1>
+  <p>전적 분석부터 강화 기대 비용, 스쿼드 공유까지. 로그인 없이 바로.</p>
+  <form class="search-xl" id="hero-search" role="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input name="nickname" placeholder="구단주 닉네임을 입력하세요" autocomplete="off" aria-label="구단주 닉네임" autofocus>
+    <button class="btn primary">전적 검색</button>
+  </form>
+  <div class="quick-chips" id="quick"></div>
+</section>
+
+<section class="tools">
+  <a class="tool" href="/user" style="--glow:rgba(25,230,140,.12)"><div class="ico">📊</div><h3>전적 분석</h3><p>승률·폼·득점 시간대·슈팅맵·선수 기여도</p></a>
+  <a class="tool" href="/upgrade" style="--glow:rgba(242,193,78,.14)"><span class="tag">HOT</span><div class="ico">⭐</div><h3>강화 시뮬 & 효율</h3><p>직접 강화 vs 완제 구매, 1만 회 시뮬 판정</p></a>
+  <a class="tool" href="/squad" style="--glow:rgba(77,163,255,.14)"><div class="ico">🧩</div><h3>스쿼드 메이커</h3><p>포메이션 9종, 링크 하나로 공유</p></a>
+  <a class="tool" href="/compare" style="--glow:rgba(255,84,104,.12)"><span class="tag">NEW</span><div class="ico">⚔️</div><h3>유저 비교</h3><p>친구와 6개 지표 레이더 대결</p></a>
+</section>
+
+<section class="grid g-2">
+  <div class="card">
+    <div class="card-title">오늘의 선수 <button class="btn sm ghost" id="potd-next">다른 선수 ↻</button></div>
+    <div class="potd" id="potd"><div class="potd-img skeleton"></div><div><div class="skeleton" style="height:80px"></div></div></div>
+  </div>
+  <div class="card cheer">
+    <div class="card-title">실시간 응원 카운터 <small>지금 접속한 구단주 모두와 공유돼요</small></div>
+    <div class="cheer-count num" id="cheer">0</div>
+    <div class="row"><button class="btn" id="cheer-down">－ 아쉬워요</button><button class="btn primary" id="cheer-up">＋ 응원하기</button></div>
+    <p class="muted" style="margin:14px 0 0;font-size:13px">현재 <b class="num" id="online2">-</b>명이 함께 보고 있어요</p>
+  </div>
+</section>
+
+<section class="grid g-3" style="margin-top:16px">
+  <a class="card" href="/players"><div class="card-title">선수 DB <small>9만+ 카드</small></div><p class="muted" style="margin:0">이름·시즌으로 찾고, 관심 선수 시세를 메모해 추이를 그래프로.</p></a>
+  <a class="card" href="https://fconline.nexon.com/news/notice/list" target="_blank" rel="noopener"><div class="card-title">공식 공지 바로가기 <small>↗</small></div><p class="muted" style="margin:0">점검·패치·이벤트 소식은 FC온라인 공식 홈페이지에서.</p></a>
+  <a class="card" href="/about"><div class="card-title">FCOALWAYS v2 <small>리뉴얼</small></div><p class="muted" style="margin:0">무엇이 바뀌었는지, 앞으로 무엇이 추가될지 확인하세요.</p></a>
+</section>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/home.js"></script>
+</body>
+</html>

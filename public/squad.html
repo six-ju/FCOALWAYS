@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>스쿼드 메이커 — FCOALWAYS</title>
+<meta name="description" content="FC온라인 전적 분석, 강화 효율 계산, 스쿼드 메이커, 선수 DB — FCOALWAYS">
+<meta name="theme-color" content="#0a0e13">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚽</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/css/app.css">
+
+</head>
+<body>
+<main class="wrap">
+<div class="page-head">
+  <div class="eyebrow">SQUAD BUILDER</div>
+  <h1>스쿼드 메이커</h1>
+  <p>포지션을 눌러 선수를 배치하세요. 저장은 브라우저에, 공유는 링크 하나로.</p>
+</div>
+<div class="squad-layout">
+  <div>
+    <div class="row wrapable" style="margin-bottom:12px">
+      <input class="input" id="sq-name" placeholder="스쿼드 이름" maxlength="30" style="flex:1;min-width:160px">
+      <select class="select" id="sq-form"></select>
+    </div>
+    <div class="pitch" id="pitch">
+      <svg class="lines" viewBox="0 0 100 128" preserveAspectRatio="none" fill="none" stroke="rgba(255,255,255,.22)" stroke-width=".4">
+        <rect x="3" y="3" width="94" height="122" rx="1"/><line x1="3" y1="64" x2="97" y2="64"/><circle cx="50" cy="64" r="11"/>
+        <rect x="24" y="3" width="52" height="19"/><rect x="37" y="3" width="26" height="7"/><rect x="24" y="106" width="52" height="19"/><rect x="37" y="118" width="26" height="7"/>
+      </svg>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <div class="card-title">스쿼드 요약</div>
+      <div class="grid g-2" style="gap:10px">
+        <div class="tile"><div class="k">배치 인원</div><div class="v num" id="sum-count">0<small>/11</small></div></div>
+        <div class="tile"><div class="k">강화 합계</div><div class="v num" id="sum-grade">0</div></div>
+      </div>
+      <div style="margin-top:14px"><div class="muted" style="font-size:13px;font-weight:600;margin-bottom:8px">시즌 구성 TOP 3</div><div id="sum-seasons" class="grid" style="gap:6px"><span class="dim" style="font-size:13px">선수를 배치해 보세요</span></div></div>
+    </div>
+    <div class="card grid" style="gap:8px">
+      <button class="btn primary" id="sq-save">💾 저장하기</button>
+      <button class="btn" id="sq-share">🔗 공유 링크 복사</button>
+      <button class="btn ghost" id="sq-clear">초기화</button>
+    </div>
+    <div class="card">
+      <div class="card-title">저장된 스쿼드 <small id="saved-count"></small></div>
+      <div id="saved" class="grid" style="gap:6px"></div>
+    </div>
+  </div>
+</div>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/squad.js"></script>
+</body>
+</html>

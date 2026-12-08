@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>전적 검색 — FCOALWAYS</title>
+<meta name="description" content="FC온라인 전적 분석, 강화 효율 계산, 스쿼드 메이커, 선수 DB — FCOALWAYS">
+<meta name="theme-color" content="#0a0e13">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚽</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/css/app.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<main class="wrap">
+<div class="page-head">
+  <div class="eyebrow">MATCH REPORT</div>
+  <h1>전적 검색</h1>
+  <p>최근 경기를 분석해 승률, 폼, 득점 패턴, 슈팅 위치, 핵심 선수를 보여드려요.</p>
+</div>
+<form class="search-xl" id="user-search" role="search" style="margin:0 0 24px;max-width:none">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+  <input name="nickname" placeholder="구단주 닉네임" autocomplete="off" aria-label="구단주 닉네임">
+  <button class="btn primary">검색</button>
+</form>
+<div class="quick-chips" id="quick" style="justify-content:flex-start;margin:-10px 0 20px"></div>
+<div id="result"></div>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/user.js"></script>
+</body>
+</html>

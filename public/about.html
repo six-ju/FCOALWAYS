@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>소개 — FCOALWAYS</title>
+<meta name="description" content="FC온라인 전적 분석, 강화 효율 계산, 스쿼드 메이커, 선수 DB — FCOALWAYS">
+<meta name="theme-color" content="#0a0e13">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚽</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/css/app.css">
+
+</head>
+<body>
+<main class="wrap">
+<div class="page-head">
+  <div class="eyebrow">ABOUT</div>
+  <h1>FCOALWAYS v2</h1>
+  <p>FC온라인 구단주를 위한 전적 분석 · 강화 효율 · 스쿼드 도구</p>
+</div>
+<div class="grid g-2">
+  <div class="card">
+    <div class="card-title">무엇이 바뀌었나요?</div>
+    <ul class="muted" style="margin:0;padding-left:18px;line-height:1.9">
+      <li>전적 검색: 모드 탭, 최근 폼, 득점/실점 시간대, 슈팅맵, 선수 기여도, 거래 기록</li>
+      <li>강화 시뮬레이터 완성 + <b style="color:var(--text)">1만 회 효율 계산기</b> (직접 강화 vs 완제)</li>
+      <li>스쿼드 메이커 (포메이션 9종, 링크 공유)</li>
+      <li>유저 비교 (레이더 차트)</li>
+      <li>선수 DB + 개인 시세 메모</li>
+      <li>실시간 접속자 · 응원 카운터 (기존 기능 계승)</li>
+      <li>API 키를 서버에서만 사용하도록 보안 강화, 서버 캐시로 속도 개선</li>
+    </ul>
+  </div>
+  <div class="card">
+    <div class="card-title">앞으로의 계획</div>
+    <table class="table"><tbody>
+      <tr><td class="num" style="color:var(--primary)">v2.1</td><td>랭커 메타 — 포지션별 인기 선수</td></tr>
+      <tr><td class="num" style="color:var(--primary)">v2.2</td><td>로그인 → 즐겨찾기·스쿼드 서버 저장</td></tr>
+      <tr><td class="num" style="color:var(--primary)">v2.3</td><td>커뮤니티 (강화 인증, 스쿼드 자랑)</td></tr>
+      <tr><td class="num" style="color:var(--primary)">v2.4</td><td>시세 자동 수집 + 가격 알림</td></tr>
+    </tbody></table>
+  </div>
+  <div class="card" style="grid-column:1/-1">
+    <div class="card-title">고지</div>
+    <p class="muted" style="margin:0">데이터는 NEXON Open API를 기반으로 합니다. FCOALWAYS는 NEXON 및 EA SPORTS와 관련이 없으며, 게임 내 이미지의 저작권은 각 권리자에게 있습니다. 강화 확률은 참고치로 실제 게임과 다를 수 있습니다.</p>
+  </div>
+</div>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/about.js"></script>
+</body>
+</html>

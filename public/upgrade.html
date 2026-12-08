@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>강화 시뮬레이터 & 효율 계산기 — FCOALWAYS</title>
+<meta name="description" content="FC온라인 전적 분석, 강화 효율 계산, 스쿼드 메이커, 선수 DB — FCOALWAYS">
+<meta name="theme-color" content="#0a0e13">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚽</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/css/app.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<main class="wrap">
+<div class="page-head">
+  <div class="eyebrow">UPGRADE LAB</div>
+  <h1>강화 시뮬레이터 & 효율 계산기</h1>
+  <p>운을 시험해 보고, 1만 번 돌려서 <b>직접 강화가 이득인지</b> 숫자로 판단하세요.</p>
+</div>
+<div class="up-layout">
+  <div class="grid">
+    <div class="card">
+      <div class="card-title">선수 선택 <button class="btn sm" id="pick-player">선수 검색</button></div>
+      <div class="fc-card" id="fc-card" data-tier="none">
+        <div class="ovr num"><span id="card-ovr">+0</span><small>OVR 보너스</small></div>
+        <span class="gr grade grade-1" id="card-grade">1</span>
+        <img class="season" id="card-season" alt="" hidden>
+        <div class="ph"><img id="card-img" src="/img/player_default.webp" alt=""></div>
+        <div class="info"><div class="nm" id="card-name">선수를 선택하세요</div><div class="muted" style="font-size:12px" id="card-sub">선택하지 않아도 시뮬레이션 가능</div></div>
+      </div>
+      <div class="steps" id="steps"></div>
+      <div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="muted" style="font-size:13px;font-weight:600">강화 게이지</span><span class="num" id="gauge-v">5칸</span></div>
+      <div class="gauge" id="gauge"></div>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="tabs" id="up-tabs"><button class="on" data-t="sim">강화 시뮬레이터</button><button data-t="eff">효율 계산기</button><button data-t="rate">확률표 설정</button></div>
+
+    <section data-p="sim" class="grid">
+      <div class="card">
+        <div class="row wrapable" style="align-items:flex-end;gap:18px">
+          <div><div class="muted" style="font-size:13px">현재 → 다음 단계 성공 확률</div><div class="rate-big num" id="rate-now">100%</div></div>
+          <div class="spacer"></div>
+          <label class="field">실패 시<select class="select" id="fail-rule"><option value="down">1단계 하락</option><option value="stay">단계 유지</option></select></label>
+          <label class="field">목표 단계<select class="select" id="target"></select></label>
+        </div>
+        <div class="result-flash" id="flash" style="margin:14px 0 6px"></div>
+        <div class="row wrapable">
+          <button class="btn gold" id="do-one" style="flex:1;height:48px;font-size:16px">⭐ 1회 강화</button>
+          <button class="btn" id="do-auto" style="flex:1;height:48px">목표까지 자동 강화</button>
+          <button class="btn ghost" id="do-reset">초기화</button>
+        </div>
+      </div>
+      <div class="grid g-4">
+        <div class="tile"><div class="k">총 시도</div><div class="v num" id="s-total">0</div></div>
+        <div class="tile"><div class="k">성공</div><div class="v num win" id="s-ok">0</div></div>
+        <div class="tile"><div class="k">실패</div><div class="v num lose" id="s-fail">0</div></div>
+        <div class="tile"><div class="k">성공률</div><div class="v num" id="s-rate">0<small>%</small></div></div>
+      </div>
+      <div class="card">
+        <div class="card-title">강화 기록 <small>최근 100건</small></div>
+        <div class="table-scroll" style="max-height:340px;overflow:auto"><table class="table"><thead><tr><th>#</th><th>시도</th><th>확률</th><th>결과</th><th>결과 단계</th></tr></thead><tbody id="log"><tr><td colspan="5" class="muted" style="text-align:center;padding:30px">아직 기록이 없어요</td></tr></tbody></table></div>
+      </div>
+    </section>
+
+    <section data-p="eff" class="grid hide">
+      <div class="card">
+        <div class="card-title">조건 입력 <small>단위: BP (억=100000000)</small></div>
+        <div class="grid g-2">
+          <label class="field">시작 단계<select class="select" id="e-from"></select></label>
+          <label class="field">목표 단계<select class="select" id="e-to"></select></label>
+          <label class="field">시작 카드 가격 (1개)<input class="input" id="e-base" inputmode="numeric" placeholder="예: 300000000"></label>
+          <label class="field">게이지 1칸 재료비<input class="input" id="e-mat" inputmode="numeric" placeholder="예: 50000000"></label>
+          <label class="field">완제(목표 단계) 시세<input class="input" id="e-market" inputmode="numeric" placeholder="예: 20000000000"></label>
+          <label class="field">하락 시 처리<select class="select" id="e-fail"><option value="down">1단계 하락 후 계속</option><option value="stay">단계 유지</option></select></label>
+        </div>
+        <p class="muted" style="font-size:12px;margin:10px 0 0">※ 게이지 칸 수와 확률표는 좌측 카드·확률표 설정을 따릅니다. 재료비 = 칸 수 × 1칸 재료비 / 시도.</p>
+        <button class="btn primary" id="e-run" style="margin-top:14px;width:100%;height:46px">10,000회 시뮬레이션 실행</button>
+      </div>
+      <div id="e-out"></div>
+    </section>
+
+    <section data-p="rate" class="hide">
+      <div class="card">
+        <div class="card-title">단계별 기준 확률 (게이지 5칸 기준) <button class="btn sm ghost" id="rate-reset">기본값 복원</button></div>
+        <p class="muted" style="font-size:13px;margin-top:0">기본값은 커뮤니티 참고치예요. 실제 게임과 다를 수 있으니 직접 수정해 쓰세요. 변경값은 브라우저에 저장됩니다.</p>
+        <table class="table rate-table"><thead><tr><th>단계</th><th class="r">성공 확률(%)</th><th class="r">OVR 보너스</th></tr></thead><tbody id="rate-body"></tbody></table>
+      </div>
+    </section>
+  </div>
+</div>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/upgrade.js"></script>
+</body>
+</html>
