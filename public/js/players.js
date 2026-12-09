@@ -139,7 +139,7 @@ function renderFilterPanel() {
                 <button type="button" class="link-btn" data-season-all="off">해제</button>
             </div>
             <input class="input sm" id="season-search" placeholder="시즌 이름 검색 (예: TOTY, ICON)">
-            <div class="season-grid" id="season-grid">
+            <div class="season-grid collapsed" id="season-grid">
                 ${seasons
                     .map(
                         (season) => `<button type="button" class="season-pick ${activeFilters.seasons.has(String(season.id)) ? 'on' : ''}" data-season-id="${season.id}" data-season-name="${escapeHtml((season.code + ' ' + season.name).toLowerCase())}" title="${escapeHtml(season.name)}">
@@ -147,6 +147,7 @@ function renderFilterPanel() {
                     )
                     .join('')}
             </div>
+            <button type="button" class="season-toggle" id="season-toggle">시즌 전체 보기 <small>(${seasons.length}개)</small> ▾</button>
         </section>
         <section class="f-sec">
             <div class="f-title">포지션</div>
@@ -274,6 +275,13 @@ function removeFilter(filterKey) {
 }
 
 filterBody.addEventListener('click', (event) => {
+    const seasonToggle = event.target.closest('#season-toggle');
+    if (seasonToggle) {
+        const seasonGrid = findElement('#season-grid', filterBody);
+        const isCollapsed = seasonGrid.classList.toggle('collapsed');
+        seasonToggle.innerHTML = isCollapsed ? `시즌 전체 보기 <small>(${seasonGrid.children.length}개)</small> ▾` : '접기 ▴';
+        return;
+    }
     const seasonButton = event.target.closest('[data-season-id]');
     if (seasonButton) {
         const seasonId = seasonButton.dataset.seasonId;
@@ -322,6 +330,9 @@ filterBody.addEventListener('click', (event) => {
 filterBody.addEventListener('input', (event) => {
     if (event.target.id === 'season-search') {
         const keyword = event.target.value.trim().toLowerCase();
+        // 검색 중에는 접힌 상태를 풀어서 결과가 잘리지 않게
+        findElement('#season-grid', filterBody).classList.toggle('collapsed', !keyword);
+        findElement('#season-toggle', filterBody).classList.toggle('hide', Boolean(keyword));
         findElements('.season-pick', filterBody).forEach((button) => button.classList.toggle('hide', Boolean(keyword) && !button.dataset.seasonName.includes(keyword)));
         return;
     }

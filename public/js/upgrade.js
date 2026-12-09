@@ -32,6 +32,7 @@ const MAX_LOG_COUNT = 100;
 const SIMULATION_RUNS = 10000;
 const MAX_TRIES_PER_RUN = 20000;
 const MAX_AUTO_TRIES = 5000;
+const LOG_PREVIEW_COUNT = 12; // 기록은 내부 스크롤 대신 미리보기 + 전체 보기
 
 const getCardTier = (grade) => (grade >= 11 ? 'platinum' : grade >= 8 ? 'gold' : grade >= 5 ? 'silver' : grade >= 2 ? 'bronze' : 'none');
 const readSavedRates = () => {
@@ -50,6 +51,7 @@ const simulatorState = {
     selectedPlayer: null,
     selectedPlayerPrices: [], // 강화 단계별 BP 시세 (데이터센터)
     selectedPlayerBaseOvr: 0,
+    showAllLog: false,
 };
 
 /** 현재 단계에서 다음 단계로 갈 실제 성공 확률(%) = 기준 확률 × 게이지 비율 */
@@ -118,7 +120,17 @@ function renderSimulator() {
     findElement('#card-ovr-label').textContent = simulatorState.selectedPlayerBaseOvr ? 'OVR' : 'OVR 보너스';
     const currentGradePrice = simulatorState.selectedPlayerPrices[currentGrade - 1];
     findElement('#card-price').textContent = currentGradePrice ? `${currentGrade}강 시세 ${formatBP(currentGradePrice)}` : '';
-    findElement('#rate-now').textContent = currentGrade >= MAX_GRADE ? 'MAX' : `${+getSuccessRate(currentGrade).toFixed(2)}%`;
+    const currentRate = getSuccessRate(currentGrade);
+    findElement('#rate-now').textContent = currentGrade >= MAX_GRADE ? 'MAX' : `${+currentRate.toFixed(2)}%`;
+    findElement('#rate-ring').style.setProperty('--rate', currentGrade >= MAX_GRADE ? 100 : currentRate);
+    findElement('#rate-ring').dataset.tier = getCardTier(Math.min(MAX_GRADE, currentGrade + 1));
+    findElement('#rate-step').innerHTML =
+        currentGrade >= MAX_GRADE
+            ? `<span class="grade grade-${MAX_GRADE}">${MAX_GRADE}</span> 최고 단계`
+            : `<span class="grade grade-${currentGrade}">${currentGrade}</span><span class="up-arrow">→</span><span class="grade grade-${currentGrade + 1}">${currentGrade + 1}</span>`;
+    findElement('#rate-hint').textContent = currentGrade < MAX_GRADE && currentRate > 0 ? `평균 ${(100 / currentRate).toFixed(1)}회에 1번` : '';
+    findElement('#do-one').disabled = currentGrade >= MAX_GRADE;
+    findElements('.price-strip > span').forEach((priceCell, priceIndex) => priceCell.classList.toggle('cur', priceIndex + 1 === currentGrade));
 
     findElement('#s-total').textContent = formatNumber(totalTries);
     findElement('#s-ok').textContent = formatNumber(successCount);
@@ -131,9 +143,17 @@ function renderUpgradeLog() {
     const logBody = findElement('#log');
     if (!simulatorState.upgradeLog.length) {
         logBody.innerHTML = '<tr><td colspan="5" class="muted" style="text-align:center;padding:30px">아직 기록이 없어요</td></tr>';
+        findElement('#log-more').classList.add('hide');
+        findElement('#log-count').textContent = `최근 ${MAX_LOG_COUNT}건까지`;
         return;
     }
-    logBody.innerHTML = simulatorState.upgradeLog
+    const moreButton = findElement('#log-more');
+    const hiddenCount = simulatorState.upgradeLog.length - LOG_PREVIEW_COUNT;
+    moreButton.classList.toggle('hide', hiddenCount <= 0);
+    moreButton.textContent = simulatorState.showAllLog ? '접기' : `전체 기록 보기 (+${hiddenCount}건)`;
+    findElement('#log-count').textContent = `${simulatorState.upgradeLog.length}건 · 최근 ${MAX_LOG_COUNT}건까지`;
+    const visibleLog = simulatorState.showAllLog ? simulatorState.upgradeLog : simulatorState.upgradeLog.slice(0, LOG_PREVIEW_COUNT);
+    logBody.innerHTML = visibleLog
         .map((logEntry) => {
             const nextGrade = Math.min(MAX_GRADE, logEntry.fromGrade + 1);
             return `<tr>
@@ -207,6 +227,11 @@ findElement('#do-auto').onclick = () => {
     renderUpgradeLog();
 };
 
+findElement('#log-more').onclick = () => {
+    simulatorState.showAllLog = !simulatorState.showAllLog;
+    renderUpgradeLog();
+};
+
 findElement('#do-reset').onclick = () => {
     Object.assign(simulatorState, { currentGrade: 1, upgradeLog: [], totalTries: 0, successCount: 0, failCount: 0 });
     findElement('#flash').innerHTML = '';
@@ -240,10 +265,10 @@ function renderSelectedPlayerPriceStrip() {
         priceStripElement.innerHTML = '';
         return;
     }
-    priceStripElement.innerHTML = `<div class="muted" style="font-size:12px;font-weight:700;margin:10px 0 6px">단계별 시세 (데이터센터)</div>
-        <div class="price-strip">${gradePrices
-            .map((gradePrice, gradeIndex) => `<span><b class="grade grade-${gradeIndex + 1}">${gradeIndex + 1}</b><span class="num">${gradePrice ? formatBP(gradePrice) : '-'}</span></span>`)
-            .join('')}</div>`;
+    // 단계 버튼 바로 아래 같은 칸에 맞춰 시세를 놓는다
+    priceStripElement.innerHTML = `<div class="price-strip">${gradePrices
+        .map((gradePrice, gradeIndex) => `<span class="${gradeIndex + 1 === simulatorState.currentGrade ? 'cur' : ''}" title="${gradeIndex + 1}강 시세"><span class="num">${gradePrice ? formatBP(gradePrice) : '-'}</span></span>`)
+        .join('')}</div><div class="dim tiny" style="margin-top:4px">단계별 시세 · 데이터센터</div>`;
 }
 
 /** 효율 계산기의 시작 카드 / 완제 시세를 선택 선수 시세로 채운다 */

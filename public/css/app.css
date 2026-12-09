@@ -497,7 +497,10 @@ label.field { display: grid; gap: 6px; font-size: 13px; color: var(--muted); fon
 .f-title.sm { font-size: 13px; margin-bottom: 6px; }
 .f-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .f-grid-2 .select { height: 36px; font-size: 13px; width: 100%; }
-.season-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; max-height: 236px; overflow-y: auto; margin-top: 8px; padding: 2px; }
+.season-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; margin-top: 8px; padding: 2px; position: relative; }
+.season-grid.collapsed { max-height: 188px; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent); mask-image: linear-gradient(180deg, #000 70%, transparent); }
+.season-toggle { width: 100%; height: 32px; margin-top: 6px; border-radius: 8px; border: 1px dashed var(--line-2); background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer; }
+.season-toggle:hover { color: var(--text); border-color: var(--primary); }
 .season-pick { height: 38px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg-2); cursor: pointer; padding: 4px; opacity: .55; transition: opacity .12s, border-color .12s; }
 .season-pick img { max-height: 22px; max-width: 100%; object-fit: contain; }
 .season-pick:hover { opacity: .9; }
@@ -1012,3 +1015,91 @@ label.field { display: grid; gap: 6px; font-size: 13px; color: var(--muted); fon
 .chem-next { font-size: 11px; color: var(--gold); }
 .chem-sub { font-size: 12px; font-weight: 700; color: var(--muted); margin: 12px 0 6px; }
 .chem-note { margin: 12px 0 0; line-height: 1.5; }
+
+/* ---------- 스크롤바 (사이트 공통) ---------- */
+html { scrollbar-color: #2e3d4d var(--bg); scrollbar-width: thin; }
+* { scrollbar-width: thin; scrollbar-color: #2a3846 transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2a3846; border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: #3c5064; background-clip: padding-box; border: 2px solid transparent; }
+::-webkit-scrollbar-corner { background: transparent; }
+html::-webkit-scrollbar { width: 10px; }
+html::-webkit-scrollbar-track { background: var(--bg); }
+html::-webkit-scrollbar-thumb { background: #26323f; border: 3px solid var(--bg); background-clip: padding-box; }
+html::-webkit-scrollbar-thumb:hover { background: #364656; }
+
+/* =========================================================
+   강화 시뮬 v2.3 — 강화 스테이지 레이아웃
+   ========================================================= */
+.up-stage {
+  padding: 22px; margin-bottom: 16px; position: relative; overflow: hidden;
+  background:
+    radial-gradient(ellipse 60% 70% at 50% 0%, rgba(25,230,140,.10), transparent 70%),
+    radial-gradient(ellipse 40% 60% at 12% 40%, rgba(242,193,78,.06), transparent 70%),
+    var(--surface);
+}
+.up-stage-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr) 260px; gap: 24px; align-items: center; }
+.up-card-col { display: grid; gap: 10px; justify-items: center; }
+.up-card-col .fc-card { width: 220px; margin: 0; }
+.up-core { display: grid; justify-items: center; gap: 12px; text-align: center; }
+.up-step-label { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; color: var(--muted); min-height: 26px; }
+.up-step-label .grade { height: 26px; min-width: 34px; font-size: 16px; }
+.up-arrow { color: var(--primary); font-size: 18px; }
+.rate-ring {
+  --rate: 100; --ring-color: var(--primary);
+  width: 210px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; position: relative;
+  background: conic-gradient(var(--ring-color) calc(var(--rate) * 1%), #1b2633 0);
+  box-shadow: 0 0 40px rgba(25,230,140,.12); transition: background .3s;
+}
+.rate-ring[data-tier='gold'] { --ring-color: #f2c14e; box-shadow: 0 0 40px rgba(242,193,78,.18); }
+.rate-ring[data-tier='platinum'] { --ring-color: #9fb4ff; box-shadow: 0 0 44px rgba(159,180,255,.25); }
+.rate-ring-inner {
+  width: calc(100% - 22px); aspect-ratio: 1; border-radius: 50%; display: grid; place-content: center; gap: 2px;
+  background: radial-gradient(circle at 50% 35%, #1a2532, #0c1219); border: 1px solid var(--line-2);
+}
+.rate-ring-inner small { font-size: 12px; color: var(--muted); font-weight: 600; }
+.rate-ring .rate-big { font-size: 44px; line-height: 1.05; color: var(--text); }
+.result-flash { min-height: 26px; font-size: 16px; margin: 0; }
+.up-main-btn { width: min(320px, 100%); height: 54px; font-size: 18px; border-radius: 14px; box-shadow: 0 8px 24px rgba(242,193,78,.25); }
+.up-main-btn:disabled { opacity: .45; box-shadow: none; cursor: not-allowed; }
+.up-sub-btns { display: flex; gap: 8px; width: min(320px, 100%); }
+.up-sub-btns .btn:first-child { flex: 1; }
+.up-settings { display: grid; gap: 14px; align-content: center; }
+.up-settings .select { width: 100%; }
+.up-settings .gauge { margin-top: 2px; }
+.up-mini-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 10px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); }
+.up-mini-stats > div { display: grid; justify-items: center; gap: 2px; }
+.up-mini-stats small { font-size: 11px; color: var(--muted); }
+.up-mini-stats b { font-size: 18px; line-height: 1; }
+.up-mini-stats b small { font-size: 11px; }
+.up-track { margin-top: 20px; padding-top: 16px; border-top: 1px dashed var(--line-2); }
+.up-track-head { display: flex; align-items: baseline; gap: 8px; font-weight: 800; font-size: 13px; margin-bottom: 8px; }
+.up-track .steps { margin: 0; gap: 5px; }
+.up-track .steps button { height: 38px; font-size: 16px; transition: transform .12s, opacity .12s; }
+.up-track .steps button:not(.on) { opacity: .7; }
+.up-track .steps button:hover { transform: translateY(-2px); }
+.up-track .steps button.cur { outline-offset: 2px; transform: translateY(-2px); }
+.up-track .price-strip { display: grid; grid-template-columns: repeat(13, 1fr); gap: 5px; margin-top: 6px; }
+.up-track .price-strip > span { justify-content: center; padding: 5px 2px; font-size: 11px; background: var(--bg-2); border: 1px solid transparent; white-space: nowrap; overflow: hidden; }
+.up-track .price-strip > span.cur { border-color: var(--gold); color: var(--gold); }
+#up-tabs { margin-bottom: 12px; }
+.up-log-table td, .up-log-table th { padding: 8px 10px; }
+.up-eff { display: grid; gap: 16px; }
+@media (max-width: 1100px) {
+  .up-stage-grid { grid-template-columns: 220px minmax(0, 1fr); }
+  .up-settings { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; }
+  .up-settings .field:nth-child(3), .up-mini-stats { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .up-stage { padding: 16px; }
+  .up-stage-grid { grid-template-columns: 1fr; gap: 16px; }
+  .up-card-col .fc-card { width: 180px; }
+  .up-card-col .btn { width: 180px !important; }
+  .rate-ring { width: 170px; }
+  .rate-ring .rate-big { font-size: 36px; }
+  .up-track .steps { grid-template-columns: repeat(7, 1fr); }
+  .up-track .price-strip { grid-template-columns: repeat(7, 1fr); }
+  .up-eff-form.g-3 { grid-template-columns: 1fr 1fr; }
+}
+.fc-card .ovr, .fc-card .season, .fc-card .gr { z-index: 2; }

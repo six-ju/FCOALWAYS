@@ -20,10 +20,9 @@
   <h1>강화 시뮬레이터 & 효율 계산기</h1>
   <p><b>13강</b>까지 공식 확률로 운을 시험해 보고, 선수를 고르면 <b>단계별 실시간 시세</b>가 자동으로 채워져 직접 강화 vs 완제 구매를 1만 번 돌려 판단해요.</p>
 </div>
-<div class="up-layout">
-  <div class="grid">
-    <div class="card">
-      <div class="card-title">선수 선택 <button class="btn sm" id="pick-player">선수 검색</button></div>
+<section class="card up-stage">
+  <div class="up-stage-grid">
+    <div class="up-card-col">
       <div class="fc-card" id="fc-card" data-tier="none">
         <div class="ovr num"><span id="card-ovr">+0</span><small id="card-ovr-label">OVR 보너스</small></div>
         <span class="gr grade grade-1" id="card-grade">1</span>
@@ -31,68 +30,81 @@
         <div class="ph"><img id="card-img" src="/img/player_default.webp" alt=""></div>
         <div class="info"><div class="nm" id="card-name">선수를 선택하세요</div><div class="muted" style="font-size:12px" id="card-sub">선택하지 않아도 시뮬레이션 가능</div><div class="num" style="color:var(--gold);font-size:15px" id="card-price"></div></div>
       </div>
-      <div class="steps" id="steps"></div>
-      <div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="muted" style="font-size:13px;font-weight:600">강화 부스트 게이지</span><span class="num" id="gauge-v">100%</span></div>
-      <div class="gauge" id="gauge"></div>
-      <div id="price-strip"></div>
+      <button class="btn sm" id="pick-player" style="width:100%">🔍 선수 검색</button>
+    </div>
+
+    <div class="up-core">
+      <div class="up-step-label" id="rate-step">1강 → 2강</div>
+      <div class="rate-ring" id="rate-ring">
+        <div class="rate-ring-inner">
+          <small>성공 확률</small>
+          <div class="rate-big num" id="rate-now">100%</div>
+          <small class="dim" id="rate-hint"></small>
+        </div>
+      </div>
+      <div class="result-flash" id="flash"></div>
+      <button class="btn gold up-main-btn" id="do-one">⭐ 강화하기</button>
+      <div class="up-sub-btns">
+        <button class="btn" id="do-auto">목표까지 자동</button>
+        <button class="btn ghost" id="do-reset">초기화</button>
+      </div>
+    </div>
+
+    <div class="up-settings">
+      <label class="field">목표 단계<select class="select" id="target"></select></label>
+      <label class="field">실패 시<select class="select" id="fail-rule"><option value="down">1단계 하락</option><option value="stay">단계 유지</option></select></label>
+      <div class="field">
+        <div class="row" style="justify-content:space-between"><span>강화 부스트 게이지</span><b class="num" id="gauge-v" style="color:var(--primary)">100%</b></div>
+        <div class="gauge" id="gauge"></div>
+      </div>
+      <div class="up-mini-stats">
+        <div><small>시도</small><b class="num" id="s-total">0</b></div>
+        <div><small>성공</small><b class="num win" id="s-ok">0</b></div>
+        <div><small>실패</small><b class="num lose" id="s-fail">0</b></div>
+        <div><small>성공률</small><b class="num" id="s-rate">0<small>%</small></b></div>
+      </div>
     </div>
   </div>
-  <div class="grid">
-    <div class="tabs" id="up-tabs"><button class="on" data-t="sim">강화 시뮬레이터</button><button data-t="eff">효율 계산기</button><button data-t="rate">확률표 설정</button></div>
 
-    <section data-p="sim" class="grid">
-      <div class="card">
-        <div class="row wrapable" style="align-items:flex-end;gap:18px">
-          <div><div class="muted" style="font-size:13px">현재 → 다음 단계 성공 확률</div><div class="rate-big num" id="rate-now">100%</div></div>
-          <div class="spacer"></div>
-          <label class="field">실패 시<select class="select" id="fail-rule"><option value="down">1단계 하락</option><option value="stay">단계 유지</option></select></label>
-          <label class="field">목표 단계<select class="select" id="target"></select></label>
-        </div>
-        <div class="result-flash" id="flash" style="margin:14px 0 6px"></div>
-        <div class="row wrapable">
-          <button class="btn gold" id="do-one" style="flex:1;height:48px;font-size:16px">⭐ 1회 강화</button>
-          <button class="btn" id="do-auto" style="flex:1;height:48px">목표까지 자동 강화</button>
-          <button class="btn ghost" id="do-reset">초기화</button>
-        </div>
-      </div>
-      <div class="grid g-4">
-        <div class="tile"><div class="k">총 시도</div><div class="v num" id="s-total">0</div></div>
-        <div class="tile"><div class="k">성공</div><div class="v num win" id="s-ok">0</div></div>
-        <div class="tile"><div class="k">실패</div><div class="v num lose" id="s-fail">0</div></div>
-        <div class="tile"><div class="k">성공률</div><div class="v num" id="s-rate">0<small>%</small></div></div>
-      </div>
-      <div class="card">
-        <div class="card-title">강화 기록 <small>최근 100건</small></div>
-        <div class="table-scroll" style="max-height:340px;overflow:auto"><table class="table"><thead><tr><th>#</th><th>시도</th><th>확률</th><th>결과</th><th>결과 단계</th></tr></thead><tbody id="log"><tr><td colspan="5" class="muted" style="text-align:center;padding:30px">아직 기록이 없어요</td></tr></tbody></table></div>
-      </div>
-    </section>
-
-    <section data-p="eff" class="grid hide">
-      <div class="card">
-        <div class="card-title">조건 입력 <small>단위: BP (억=100000000)</small></div>
-        <div class="grid g-2">
-          <label class="field">시작 단계<select class="select" id="e-from"></select></label>
-          <label class="field">목표 단계<select class="select" id="e-to"></select></label>
-          <label class="field">시작 카드 가격 (1개)<input class="input" id="e-base" inputmode="numeric" placeholder="예: 300000000"></label>
-          <label class="field">1회 시도 재료비 (부스트 100% 기준)<input class="input" id="e-mat" inputmode="numeric" placeholder="예: 300000000"></label>
-          <label class="field">완제(목표 단계) 시세<input class="input" id="e-market" inputmode="numeric" placeholder="예: 20000000000"></label>
-          <label class="field">하락 시 처리<select class="select" id="e-fail"><option value="down">1단계 하락 후 계속</option><option value="stay">단계 유지</option></select></label>
-        </div>
-        <p class="muted" style="font-size:12px;margin:10px 0 0">※ 좌측에서 선수를 고르면 시작 카드·완제 시세가 데이터센터 시세로 자동 입력돼요. 재료비는 부스트 게이지 비율만큼 계산됩니다 (게이지 50% → 재료비 50%).</p>
-        <button class="btn primary" id="e-run" style="margin-top:14px;width:100%;height:46px">10,000회 시뮬레이션 실행</button>
-      </div>
-      <div id="e-out"></div>
-    </section>
-
-    <section data-p="rate" class="hide">
-      <div class="card">
-        <div class="card-title">단계별 기준 확률 (부스트 100% 기준) <button class="btn sm ghost" id="rate-reset">공식 확률 복원</button></div>
-        <p class="muted" style="font-size:13px;margin-top:0">기본값은 <a href="https://fconline.nexon.com/news/notice/view?n4ArticleSN=5106" target="_blank" rel="noopener" style="color:var(--primary)">넥슨 공식 공지(26.4 기준)</a> 확률이에요. 부스트 게이지가 100% 미만이면 확률 × 게이지 비율로 계산됩니다. 수정값은 브라우저에 저장돼요.</p>
-        <table class="table rate-table"><thead><tr><th>단계</th><th class="r">성공 확률(%)</th><th class="r">1강 대비 OVR</th><th class="r">평균 시도</th></tr></thead><tbody id="rate-body"></tbody></table>
-      </div>
-    </section>
+  <div class="up-track">
+    <div class="up-track-head"><span>강화 단계</span><small class="dim">눌러서 현재 단계 변경</small></div>
+    <div class="steps" id="steps"></div>
+    <div id="price-strip"></div>
   </div>
-</div>
+</section>
+
+<div class="tabs" id="up-tabs"><button class="on" data-t="sim">강화 기록</button><button data-t="eff">효율 계산기</button><button data-t="rate">확률표 설정</button></div>
+
+<section data-p="sim" class="card up-log-card">
+  <div class="card-title">강화 기록 <small id="log-count">최근 100건까지</small></div>
+  <table class="table up-log-table"><thead><tr><th>#</th><th>시도</th><th>확률</th><th>결과</th><th>결과 단계</th></tr></thead><tbody id="log"><tr><td colspan="5" class="muted" style="text-align:center;padding:30px">아직 기록이 없어요</td></tr></tbody></table>
+  <button class="btn sm ghost hide" id="log-more" style="width:100%;margin-top:10px">전체 기록 보기</button>
+</section>
+
+<section data-p="eff" class="up-eff hide">
+  <div class="card">
+    <div class="card-title">조건 입력 <small>단위: BP (억=100000000)</small></div>
+    <div class="grid g-3 up-eff-form">
+      <label class="field">시작 단계<select class="select" id="e-from"></select></label>
+      <label class="field">목표 단계<select class="select" id="e-to"></select></label>
+      <label class="field">하락 시 처리<select class="select" id="e-fail"><option value="down">1단계 하락 후 계속</option><option value="stay">단계 유지</option></select></label>
+      <label class="field">시작 카드 가격 (1개)<input class="input" id="e-base" inputmode="numeric" placeholder="예: 300000000"></label>
+      <label class="field">1회 시도 재료비 (부스트 100% 기준)<input class="input" id="e-mat" inputmode="numeric" placeholder="예: 300000000"></label>
+      <label class="field">완제(목표 단계) 시세<input class="input" id="e-market" inputmode="numeric" placeholder="예: 20000000000"></label>
+    </div>
+    <p class="muted" style="font-size:12px;margin:10px 0 0">※ 위에서 선수를 고르면 시작 카드·완제 시세가 데이터센터 시세로 자동 입력돼요. 재료비는 부스트 게이지 비율만큼 계산됩니다 (게이지 50% → 재료비 50%).</p>
+    <button class="btn primary" id="e-run" style="margin-top:14px;width:100%;height:46px">10,000회 시뮬레이션 실행</button>
+  </div>
+  <div id="e-out"></div>
+</section>
+
+<section data-p="rate" class="hide">
+  <div class="card">
+    <div class="card-title">단계별 기준 확률 (부스트 100% 기준) <button class="btn sm ghost" id="rate-reset">공식 확률 복원</button></div>
+    <p class="muted" style="font-size:13px;margin-top:0">기본값은 <a href="https://fconline.nexon.com/news/notice/view?n4ArticleSN=5106" target="_blank" rel="noopener" style="color:var(--primary)">넥슨 공식 공지(26.4 기준)</a> 확률이에요. 부스트 게이지가 100% 미만이면 확률 × 게이지 비율로 계산됩니다. 수정값은 브라우저에 저장돼요.</p>
+    <table class="table rate-table"><thead><tr><th>단계</th><th class="r">성공 확률(%)</th><th class="r">1강 대비 OVR</th><th class="r">평균 시도</th></tr></thead><tbody id="rate-body"></tbody></table>
+  </div>
+</section>
 </main>
 <script src="/socket.io/socket.io.js"></script>
 <script type="module" src="/js/upgrade.js"></script>
