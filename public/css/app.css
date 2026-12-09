@@ -497,11 +497,13 @@ label.field { display: grid; gap: 6px; font-size: 13px; color: var(--muted); fon
 .f-title.sm { font-size: 13px; margin-bottom: 6px; }
 .f-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .f-grid-2 .select { height: 36px; font-size: 13px; width: 100%; }
-.season-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; margin-top: 8px; padding: 2px; position: relative; }
-.season-grid.collapsed { max-height: 188px; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent); mask-image: linear-gradient(180deg, #000 70%, transparent); }
+.season-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; margin-top: 8px; padding: 2px; position: relative; }
+.season-grid.collapsed { max-height: 214px; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent); mask-image: linear-gradient(180deg, #000 70%, transparent); }
 .season-toggle { width: 100%; height: 32px; margin-top: 6px; border-radius: 8px; border: 1px dashed var(--line-2); background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer; }
 .season-toggle:hover { color: var(--text); border-color: var(--primary); }
-.season-pick { height: 38px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg-2); cursor: pointer; padding: 4px; opacity: .55; transition: opacity .12s, border-color .12s; }
+.season-pick { min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg-2); cursor: pointer; padding: 4px; opacity: .55; transition: opacity .12s, border-color .12s; }
+.season-pick small { font-size: 9.5px; font-weight: 700; color: var(--muted); line-height: 1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: -.02em; }
+.season-pick.on small { color: var(--text); }
 .season-pick img { max-height: 22px; max-width: 100%; object-fit: contain; }
 .season-pick:hover { opacity: .9; }
 .season-pick.on { opacity: 1; border-color: var(--primary); background: rgba(25,230,140,.1); box-shadow: inset 0 0 0 1px var(--primary); }
@@ -1104,12 +1106,28 @@ html::-webkit-scrollbar-thumb:hover { background: #364656; }
 }
 .fc-card .ovr, .fc-card .season, .fc-card .gr { z-index: 2; }
 
-/* 선수 검색 모달: 시즌 검색 + 아이콘 선택 */
-.picker-season { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-2); }
-.picker-season-grid.collapsed { max-height: 92px; }
-.picker-season-current { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
-.picker-season-current.on { color: var(--text); border-color: var(--primary); background: rgba(25,230,140,.1); }
-.picker-season-current img { height: 16px; }
-.picker-season-current .x { cursor: pointer; color: var(--muted); margin-left: 2px; }
-.picker-season-current .x:hover { color: var(--text); }
-@media (max-width: 720px) { .picker-season .row { flex-wrap: wrap; } .picker-season-current { max-width: 100%; } }
+
+/* 선수 검색 모달: 조회 조건 / 조회 결과 탭 */
+.picker-modal { width: min(760px, 100%); display: flex; flex-direction: column; overflow: hidden; }
+.picker-modal .modal-body { display: flex; flex-direction: column; gap: 10px; overflow: auto; flex: 1; min-height: 0; padding: 16px 20px 20px; }
+.picker-bar { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
+.picker-bar .select { width: 140px; }
+.picker-grades { gap: 6px; }
+.picker-tabs button { flex: 1; justify-content: center; }
+.picker-pane { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.picker-pane[hidden] { display: none; }
+.picker-filter-body { height: min(56vh, 520px); padding: 0 4px; border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; }
+.picker-filter-foot { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding-top: 10px; }
+.picker-results { max-height: none; height: min(56vh, 520px); margin-top: 0; align-content: start; }
+.picker-pane .active-filters:empty { display: none; }
+.picker-pane .active-filters { margin-bottom: 8px; }
+.sr-item .sr-price { text-align: right; display: grid; gap: 2px; justify-items: end; }
+.sr-item .sr-price b { font-size: 14px; }
+@media (max-width: 720px) {
+    .modal-back:has(.picker-modal) { padding: 0; }
+    .picker-modal { width: 100%; height: 100%; max-height: 100dvh; border-radius: 0; border: 0; }
+    .picker-modal .modal-body { padding: 12px; }
+    .picker-bar { grid-template-columns: 1fr auto; }
+    .picker-bar .select { grid-column: 1 / -1; width: 100%; grid-row: 2; }
+    .picker-filter-body, .picker-results { height: auto; flex: 1; min-height: 0; overflow-y: auto; }
+}

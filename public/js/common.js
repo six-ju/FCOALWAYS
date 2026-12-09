@@ -318,144 +318,167 @@ export function renderQuickSearchChips(chipContainer) {
 }
 
 // ---------- 선수 검색 모달 (강화 / 스쿼드 공용) ----------
+// 선수 검색 페이지와 같은 상세 필터(시즌·포지션·리그·팀·국가·팀컬러·오버롤·급여·시세…)를 "조회 조건" 탭에 넣고,
+// 결과는 "조회 결과" 탭에 보여 준다.
+const PICKER_SORT_OPTIONS = [
+    ['', '기본 정렬'],
+    ['ovr', '오버롤 높은 순'],
+    ['price', '시세 높은 순'],
+    ['priceAsc', '시세 낮은 순'],
+    ['salary', '급여 높은 순'],
+    ['salaryAsc', '급여 낮은 순'],
+];
+const PICKER_RESULT_LIMIT = 120;
+
 export function openPlayerPicker({ title = '선수 검색', withGrade = false, grade = 1 } = {}) {
-    return new Promise(async (resolve) => {
-        const { seasonList, seasonById } = await loadSeasons();
+    return new Promise((resolve) => {
         let selectedGrade = grade;
         const gradeButtonsHtml = withGrade
-            ? `<div class="row wrapable" style="margin-top:12px;gap:6px"><span class="muted" style="font-size:13px;font-weight:600">강화</span>${Array.from(
-                  { length: MAX_GRADE },
-                  (_, gradeIndex) =>
-                      `<button type="button" class="grade grade-${gradeIndex + 1}" data-grade="${gradeIndex + 1}" style="border:0;cursor:pointer;height:26px;min-width:30px;opacity:${gradeIndex + 1 === grade ? 1 : 0.35}">${gradeIndex + 1}</button>`,
+            ? `<div class="row wrapable picker-grades"><span class="muted" style="font-size:13px;font-weight:600">강화</span>${GRADE_LIST.map(
+                  (gradeValue) =>
+                      `<button type="button" class="grade grade-${gradeValue}" data-grade="${gradeValue}" style="border:0;cursor:pointer;height:26px;min-width:30px;opacity:${gradeValue === grade ? 1 : 0.35}">${gradeValue}</button>`,
               ).join('')}</div>`
             : '';
         const { modalElement, closeModal } = openModal(
             title,
-            `<form class="row wrapable" id="picker-form">
-                <input class="input" name="query" placeholder="선수 이름" style="flex:1;min-width:160px" autocomplete="off" autofocus>
+            `<form class="picker-bar" id="picker-form" autocomplete="off">
+                <input class="input" name="query" placeholder="선수 이름 (예: 손흥민)" aria-label="선수 이름">
+                <select class="select" name="sort" aria-label="정렬">${PICKER_SORT_OPTIONS.map(([sortValue, sortLabel]) => `<option value="${sortValue}">${sortLabel}</option>`).join('')}</select>
+                <button class="btn primary">검색</button>
             </form>
-            <div class="picker-season">
-                <div class="row" style="gap:8px">
-                    <span class="muted" style="font-size:13px;font-weight:600;white-space:nowrap">시즌</span>
-                    <span class="picker-season-current" id="picker-season-current">전체 시즌</span>
-                    <input class="input sm" id="picker-season-search" placeholder="시즌 검색 (예: TOTY, ICON, 24)" autocomplete="off" style="flex:1;min-width:120px">
-                </div>
-                <div class="season-grid collapsed picker-season-grid" id="picker-season-grid">
-                    ${seasonList
-                        .map(
-                            (season) => `<button type="button" class="season-pick" data-picker-season-id="${season.seasonId}" data-season-name="${escapeHtml(
-                                `${season.shortName} ${season.longName}`.toLowerCase(),
-                            )}" title="${escapeHtml(season.longName)}"><img src="${season.seasonImg}" alt="${escapeHtml(season.shortName)}" loading="lazy"></button>`,
-                        )
-                        .join('')}
-                </div>
-                <button type="button" class="season-toggle" id="picker-season-toggle">시즌 전체 보기 <small>(${seasonList.length}개)</small> ▾</button>
-            </div>
             ${gradeButtonsHtml}
-            <div class="search-results" id="picker-results"><div class="empty dim" style="padding:30px">이름을 입력하면 바로 검색돼요</div></div>`,
+            <div class="tabs picker-tabs">
+                <button type="button" data-picker-tab="filter">조회 조건 <span class="count-dot hide" id="picker-filter-count"></span></button>
+                <button type="button" class="on" data-picker-tab="result">조회 결과 <small class="dim" id="picker-result-count"></small></button>
+            </div>
+            <div class="picker-pane" data-picker-pane="filter" hidden>
+                <div class="filter-body picker-filter-body" id="picker-filter-body"><div class="filter-loading"><div class="spinner"></div></div></div>
+                <div class="picker-filter-foot">
+                    <button type="button" class="btn ghost" id="picker-filter-reset">초기화</button>
+                    <button type="button" class="btn primary" id="picker-filter-apply">이 조건으로 검색</button>
+                </div>
+            </div>
+            <div class="picker-pane" data-picker-pane="result">
+                <div class="active-filters" id="picker-active-filters"></div>
+                <div class="search-results picker-results" id="picker-results"><div class="empty dim" style="padding:30px">이름을 입력하거나 조회 조건을 골라 검색하세요</div></div>
+            </div>`,
             { onClose: () => resolve(null) },
         );
+        findElement('.modal', modalElement).classList.add('picker-modal');
         const searchForm = findElement('#picker-form', modalElement);
         const resultContainer = findElement('#picker-results', modalElement);
+        const filterBody = findElement('#picker-filter-body', modalElement);
+        let playerFilter = null;
         let debounceTimer;
         let latestSearchId = 0;
         let searchedPlayers = [];
-        let selectedSeasonId = '';
-        const seasonGrid = findElement('#picker-season-grid', modalElement);
-        const seasonToggle = findElement('#picker-season-toggle', modalElement);
-        const seasonCurrentLabel = findElement('#picker-season-current', modalElement);
-        const seasonSearchInput = findElement('#picker-season-search', modalElement);
 
-        const renderSeasonToggle = () => {
-            const isCollapsed = seasonGrid.classList.contains('collapsed');
-            seasonToggle.innerHTML = isCollapsed ? `시즌 전체 보기 <small>(${seasonList.length}개)</small> ▾` : '접기 ▴';
+        const showPickerTab = (tabName) => {
+            findElements('[data-picker-tab]', modalElement).forEach((tabButton) => tabButton.classList.toggle('on', tabButton.dataset.pickerTab === tabName));
+            findElements('[data-picker-pane]', modalElement).forEach((pane) => (pane.hidden = pane.dataset.pickerPane !== tabName));
         };
 
-        // 시즌 검색: 이름/약칭에 키워드가 들어간 시즌만 남기고, 검색 중에는 그리드를 펼쳐 둔다
-        seasonSearchInput.addEventListener('input', () => {
-            const keyword = seasonSearchInput.value.trim().toLowerCase();
-            seasonGrid.classList.toggle('collapsed', !keyword);
-            seasonToggle.classList.toggle('hide', Boolean(keyword));
-            findElements('[data-picker-season-id]', seasonGrid).forEach((seasonButton) =>
-                seasonButton.classList.toggle('hide', Boolean(keyword) && !seasonButton.dataset.seasonName.includes(keyword)),
-            );
-            renderSeasonToggle();
-        });
-        seasonSearchInput.addEventListener('keydown', (event) => {
-            if (event.key !== 'Enter') return;
-            event.preventDefault();
-            // 엔터: 검색 결과가 하나뿐이면 그 시즌을 바로 선택
-            const visibleSeasonButtons = findElements('[data-picker-season-id]:not(.hide)', seasonGrid);
-            if (visibleSeasonButtons.length === 1) selectSeason(visibleSeasonButtons[0].dataset.pickerSeasonId);
-        });
-
-        const selectSeason = (seasonId) => {
-            selectedSeasonId = selectedSeasonId === seasonId ? '' : seasonId; // 같은 시즌을 다시 누르면 해제
-            findElements('[data-picker-season-id]', seasonGrid).forEach((seasonButton) =>
-                seasonButton.classList.toggle('on', seasonButton.dataset.pickerSeasonId === selectedSeasonId),
-            );
-            const selectedSeason = seasonById.get(Number(selectedSeasonId));
-            seasonCurrentLabel.innerHTML = selectedSeason
-                ? `<img src="${selectedSeason.seasonImg}" alt="">${escapeHtml(selectedSeason.longName)}<span class="x" data-picker-season-clear title="시즌 해제">✕</span>`
-                : '전체 시즌';
-            seasonCurrentLabel.classList.toggle('on', Boolean(selectedSeason));
-            searchPlayers();
+        const renderFilterSummary = () => {
+            const activeFilterCount = playerFilter ? playerFilter.countActiveFilters() : 0;
+            const filterCountElement = findElement('#picker-filter-count', modalElement);
+            filterCountElement.textContent = activeFilterCount;
+            filterCountElement.classList.toggle('hide', !activeFilterCount);
+            findElement('#picker-active-filters', modalElement).innerHTML = playerFilter
+                ? playerFilter
+                      .describeActiveFilters()
+                      .map(([filterKey, label]) => `<span class="chip on">${escapeHtml(label)}<span class="x" data-picker-remove-filter="${filterKey}" title="필터 해제">✕</span></span>`)
+                      .join('')
+                : '';
         };
 
         const searchPlayers = async () => {
             const query = searchForm.query.value.trim();
-            const seasonId = selectedSeasonId;
-            if (!query && !seasonId) {
-                resultContainer.innerHTML = '<div class="empty dim" style="padding:30px">이름을 입력하면 바로 검색돼요</div>';
+            const hasCondition = query || (playerFilter && playerFilter.countActiveFilters() > 0) || searchForm.sort.value;
+            renderFilterSummary();
+            if (!hasCondition) {
+                resultContainer.innerHTML = '<div class="empty dim" style="padding:30px">이름을 입력하거나 조회 조건을 골라 검색하세요</div>';
+                findElement('#picker-result-count', modalElement).textContent = '';
                 return;
             }
             const searchId = ++latestSearchId;
             resultContainer.innerHTML = '<div class="empty"><div class="spinner" style="margin:auto"></div></div>';
+            const urlParams = new URLSearchParams({ name: query, grade: String(selectedGrade) });
+            if (searchForm.sort.value) urlParams.set('sort', searchForm.sort.value);
+            playerFilter?.appendSearchParams(urlParams);
             try {
-                const searchResult = await requestApi(`/api/players?q=${encodeURIComponent(query)}&season=${seasonId}&limit=80`);
+                const playerList = await requestApi('/api/datacenter/players?' + urlParams.toString());
                 if (searchId !== latestSearchId) return; // 더 최신 검색이 있으면 무시
-                searchedPlayers = searchResult.items;
+                searchedPlayers = playerList.slice(0, PICKER_RESULT_LIMIT);
+                findElement('#picker-result-count', modalElement).textContent = `${playerList.length}명`;
                 if (!searchedPlayers.length) {
                     resultContainer.innerHTML = '<div class="empty">검색 결과가 없어요</div>';
                     return;
                 }
-                const playerItemsHtml = searchedPlayers
-                    .map(
-                        (player, playerIndex) =>
-                            `<div class="sr-item" data-index="${playerIndex}">${createPlayerImageTag(player)}${createSeasonIconTag(seasonById, player.seasonId)}<div class="s-name"><b>${escapeHtml(player.name)}</b><small>${escapeHtml(seasonById.get(player.seasonId)?.longName || '')}</small></div></div>`,
-                    )
+                resultContainer.innerHTML = searchedPlayers
+                    .map((player, playerIndex) => {
+                        const mainPosition = player.positions?.[0];
+                        const playerPrice = player.bpByGrade?.[selectedGrade - 1] || 0;
+                        return `<div class="sr-item" data-index="${playerIndex}">
+                            ${createPlayerImageTag(player)}
+                            ${player.seasonImageUrl ? `<img class="pl-season" src="${player.seasonImageUrl}" alt="${escapeHtml(player.seasonCode || '')}">` : ''}
+                            <div class="s-name"><b>${escapeHtml(player.name)}</b><small>${mainPosition ? `${escapeHtml(mainPosition.name)} ${mainPosition.ovr}` : ''}${player.salary ? ` · 급여 ${player.salary}` : ''}</small></div>
+                            <div class="sr-price"><small>${createGradeBadge(selectedGrade)}</small><b class="num">${playerPrice ? formatBP(playerPrice) : '-'}</b></div>
+                        </div>`;
+                    })
                     .join('');
-                const moreResultsHint =
-                    searchResult.total > searchedPlayers.length
-                        ? `<div class="dim" style="text-align:center;font-size:12px;padding:6px">${searchResult.total.toLocaleString()}건 중 ${searchedPlayers.length}건 표시 · 시즌을 선택해 좁혀보세요</div>`
-                        : '';
-                resultContainer.innerHTML = playerItemsHtml + moreResultsHint;
+                if (playerList.length > searchedPlayers.length) {
+                    resultContainer.insertAdjacentHTML(
+                        'beforeend',
+                        `<div class="dim" style="text-align:center;font-size:12px;padding:6px">${playerList.length}명 중 ${searchedPlayers.length}명 표시 · 조회 조건으로 좁혀 보세요</div>`,
+                    );
+                }
             } catch (error) {
-                resultContainer.innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
+                if (searchId !== latestSearchId) return;
+                resultContainer.innerHTML = `<div class="empty">${escapeHtml(error.message)}<br><small class="dim">데이터센터 응답이 늦을 수 있어요. 잠시 후 다시 시도해 주세요.</small></div>`;
             }
         };
 
-        searchForm.addEventListener('input', () => {
+        // 상세 필터는 처음 열 때 한 번만 목록을 받아 온다 (player-filter.js 는 이 모달에서만 필요해서 지연 로딩)
+        import('./player-filter.js')
+            .then(async ({ createPlayerFilter, loadFilterOptions }) => {
+                const filterOptions = await loadFilterOptions();
+                playerFilter = createPlayerFilter({ filterBody, filterOptions, onFilterChange: renderFilterSummary });
+                renderFilterSummary();
+            })
+            .catch((error) => {
+                filterBody.innerHTML = `<div class="empty dim">필터 목록을 불러오지 못했어요.<br>${escapeHtml(error.message)}</div>`;
+            });
+
+        searchForm.addEventListener('input', (event) => {
+            if (event.target.name !== 'query') return;
             clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(searchPlayers, 220);
+            debounceTimer = setTimeout(searchPlayers, 350);
         });
+        searchForm.sort.addEventListener('change', searchPlayers);
         searchForm.addEventListener('submit', (event) => {
             event.preventDefault();
+            showPickerTab('result');
             searchPlayers();
         });
         modalElement.addEventListener('click', (event) => {
-            if (event.target.closest('[data-picker-season-clear]')) {
-                selectSeason(selectedSeasonId);
+            const tabButton = event.target.closest('[data-picker-tab]');
+            if (tabButton) {
+                showPickerTab(tabButton.dataset.pickerTab);
                 return;
             }
-            const seasonButton = event.target.closest('[data-picker-season-id]');
-            if (seasonButton) {
-                selectSeason(seasonButton.dataset.pickerSeasonId);
+            if (event.target.closest('#picker-filter-apply')) {
+                showPickerTab('result');
+                searchPlayers();
                 return;
             }
-            if (event.target.closest('#picker-season-toggle')) {
-                seasonGrid.classList.toggle('collapsed');
-                renderSeasonToggle();
+            if (event.target.closest('#picker-filter-reset')) {
+                playerFilter?.resetFilters();
+                return;
+            }
+            const removeFilterButton = event.target.closest('[data-picker-remove-filter]');
+            if (removeFilterButton) {
+                playerFilter?.removeFilter(removeFilterButton.dataset.pickerRemoveFilter);
+                searchPlayers();
                 return;
             }
             const gradeButton = event.target.closest('[data-grade]');
@@ -464,6 +487,7 @@ export function openPlayerPicker({ title = '선수 검색', withGrade = false, g
                 findElements('[data-grade]', modalElement).forEach((button) => {
                     button.style.opacity = Number(button.dataset.grade) === selectedGrade ? 1 : 0.35;
                 });
+                if (searchedPlayers.length) searchPlayers(); // 강화 단계별 시세를 다시 받아 온다
                 return;
             }
             const playerItem = event.target.closest('.sr-item');
