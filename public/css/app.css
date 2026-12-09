@@ -1103,3 +1103,13 @@ html::-webkit-scrollbar-thumb:hover { background: #364656; }
   .up-eff-form.g-3 { grid-template-columns: 1fr 1fr; }
 }
 .fc-card .ovr, .fc-card .season, .fc-card .gr { z-index: 2; }
+
+/* 선수 검색 모달: 시즌 검색 + 아이콘 선택 */
+.picker-season { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-2); }
+.picker-season-grid.collapsed { max-height: 92px; }
+.picker-season-current { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.picker-season-current.on { color: var(--text); border-color: var(--primary); background: rgba(25,230,140,.1); }
+.picker-season-current img { height: 16px; }
+.picker-season-current .x { cursor: pointer; color: var(--muted); margin-left: 2px; }
+.picker-season-current .x:hover { color: var(--text); }
+@media (max-width: 720px) { .picker-season .row { flex-wrap: wrap; } .picker-season-current { max-width: 100%; } }

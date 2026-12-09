@@ -333,10 +333,24 @@ export function openPlayerPicker({ title = '선수 검색', withGrade = false, g
             title,
             `<form class="row wrapable" id="picker-form">
                 <input class="input" name="query" placeholder="선수 이름" style="flex:1;min-width:160px" autocomplete="off" autofocus>
-                <select class="select" name="season" style="max-width:220px"><option value="">전체 시즌</option>${seasonList
-                    .map((season) => `<option value="${season.seasonId}">${escapeHtml(season.shortName)} · ${escapeHtml(season.longName)}</option>`)
-                    .join('')}</select>
             </form>
+            <div class="picker-season">
+                <div class="row" style="gap:8px">
+                    <span class="muted" style="font-size:13px;font-weight:600;white-space:nowrap">시즌</span>
+                    <span class="picker-season-current" id="picker-season-current">전체 시즌</span>
+                    <input class="input sm" id="picker-season-search" placeholder="시즌 검색 (예: TOTY, ICON, 24)" autocomplete="off" style="flex:1;min-width:120px">
+                </div>
+                <div class="season-grid collapsed picker-season-grid" id="picker-season-grid">
+                    ${seasonList
+                        .map(
+                            (season) => `<button type="button" class="season-pick" data-picker-season-id="${season.seasonId}" data-season-name="${escapeHtml(
+                                `${season.shortName} ${season.longName}`.toLowerCase(),
+                            )}" title="${escapeHtml(season.longName)}"><img src="${season.seasonImg}" alt="${escapeHtml(season.shortName)}" loading="lazy"></button>`,
+                        )
+                        .join('')}
+                </div>
+                <button type="button" class="season-toggle" id="picker-season-toggle">시즌 전체 보기 <small>(${seasonList.length}개)</small> ▾</button>
+            </div>
             ${gradeButtonsHtml}
             <div class="search-results" id="picker-results"><div class="empty dim" style="padding:30px">이름을 입력하면 바로 검색돼요</div></div>`,
             { onClose: () => resolve(null) },
@@ -346,10 +360,51 @@ export function openPlayerPicker({ title = '선수 검색', withGrade = false, g
         let debounceTimer;
         let latestSearchId = 0;
         let searchedPlayers = [];
+        let selectedSeasonId = '';
+        const seasonGrid = findElement('#picker-season-grid', modalElement);
+        const seasonToggle = findElement('#picker-season-toggle', modalElement);
+        const seasonCurrentLabel = findElement('#picker-season-current', modalElement);
+        const seasonSearchInput = findElement('#picker-season-search', modalElement);
+
+        const renderSeasonToggle = () => {
+            const isCollapsed = seasonGrid.classList.contains('collapsed');
+            seasonToggle.innerHTML = isCollapsed ? `시즌 전체 보기 <small>(${seasonList.length}개)</small> ▾` : '접기 ▴';
+        };
+
+        // 시즌 검색: 이름/약칭에 키워드가 들어간 시즌만 남기고, 검색 중에는 그리드를 펼쳐 둔다
+        seasonSearchInput.addEventListener('input', () => {
+            const keyword = seasonSearchInput.value.trim().toLowerCase();
+            seasonGrid.classList.toggle('collapsed', !keyword);
+            seasonToggle.classList.toggle('hide', Boolean(keyword));
+            findElements('[data-picker-season-id]', seasonGrid).forEach((seasonButton) =>
+                seasonButton.classList.toggle('hide', Boolean(keyword) && !seasonButton.dataset.seasonName.includes(keyword)),
+            );
+            renderSeasonToggle();
+        });
+        seasonSearchInput.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            // 엔터: 검색 결과가 하나뿐이면 그 시즌을 바로 선택
+            const visibleSeasonButtons = findElements('[data-picker-season-id]:not(.hide)', seasonGrid);
+            if (visibleSeasonButtons.length === 1) selectSeason(visibleSeasonButtons[0].dataset.pickerSeasonId);
+        });
+
+        const selectSeason = (seasonId) => {
+            selectedSeasonId = selectedSeasonId === seasonId ? '' : seasonId; // 같은 시즌을 다시 누르면 해제
+            findElements('[data-picker-season-id]', seasonGrid).forEach((seasonButton) =>
+                seasonButton.classList.toggle('on', seasonButton.dataset.pickerSeasonId === selectedSeasonId),
+            );
+            const selectedSeason = seasonById.get(Number(selectedSeasonId));
+            seasonCurrentLabel.innerHTML = selectedSeason
+                ? `<img src="${selectedSeason.seasonImg}" alt="">${escapeHtml(selectedSeason.longName)}<span class="x" data-picker-season-clear title="시즌 해제">✕</span>`
+                : '전체 시즌';
+            seasonCurrentLabel.classList.toggle('on', Boolean(selectedSeason));
+            searchPlayers();
+        };
 
         const searchPlayers = async () => {
             const query = searchForm.query.value.trim();
-            const seasonId = searchForm.season.value;
+            const seasonId = selectedSeasonId;
             if (!query && !seasonId) {
                 resultContainer.innerHTML = '<div class="empty dim" style="padding:30px">이름을 입력하면 바로 검색돼요</div>';
                 return;
@@ -389,6 +444,20 @@ export function openPlayerPicker({ title = '선수 검색', withGrade = false, g
             searchPlayers();
         });
         modalElement.addEventListener('click', (event) => {
+            if (event.target.closest('[data-picker-season-clear]')) {
+                selectSeason(selectedSeasonId);
+                return;
+            }
+            const seasonButton = event.target.closest('[data-picker-season-id]');
+            if (seasonButton) {
+                selectSeason(seasonButton.dataset.pickerSeasonId);
+                return;
+            }
+            if (event.target.closest('#picker-season-toggle')) {
+                seasonGrid.classList.toggle('collapsed');
+                renderSeasonToggle();
+                return;
+            }
             const gradeButton = event.target.closest('[data-grade]');
             if (gradeButton) {
                 selectedGrade = Number(gradeButton.dataset.grade);
