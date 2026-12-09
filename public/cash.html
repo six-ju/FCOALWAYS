@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>현질 효율 & 팩 시뮬레이터 — FCOALWAYS</title>
-<meta name="description" content="FC온라인 현질 효율 계산 — 상품별 BP 기댓값, 1,000원당 BP, 팩 개봉 시뮬레이션과 1만 회 몬테카를로 분석">
+<title>현질 효율 — 넥슨 공식 확률 × 실시간 시세 | FCOALWAYS</title>
+<meta name="description" content="FC온라인 현질 효율 — 넥슨 공식 확률표와 데이터센터 실시간 시세로 계산한 상품별 BP 기댓값, 1FC당 BP, 11강 확률, 1만 회 개봉 시뮬레이션">
 <meta name="theme-color" content="#0a0e13">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚽</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,92 +17,79 @@
 <main class="wrap">
 <div class="page-head">
   <div class="eyebrow">CASH EFFICIENCY</div>
-  <h1>현질 효율 & 팩 시뮬레이터</h1>
-  <p>상품 구성을 넣으면 <b>실시간 선수 시세</b>로 BP 기댓값과 <b>1,000원당 BP</b>를 계산해요. 직접 까보고, 1만 번 돌려서 대박·쪽박 확률까지 확인하세요.</p>
+  <h1>현질 효율</h1>
+  <p>넥슨이 공개한 <b>공식 확률표</b>의 칸마다 <b>데이터센터 실시간 시세</b>를 붙여 계산했어요. "기준가 TOP k" 칸은 해당 시즌·강화·OVR 조건 선수를 지금 시세로 줄 세운 k번째 선수 가격이에요.</p>
+  <div class="cash-meta" id="cash-meta"></div>
 </div>
 
-<div class="cash-layout">
-  <section class="grid" style="gap:16px">
+<div class="tabs" id="cash-tabs" role="tablist">
+  <button type="button" class="on" data-cash-tab="ranking">판매 상품 효율</button>
+  <button type="button" data-cash-tab="custom">내 상품 계산</button>
+  <button type="button" data-cash-tab="import">확률표 가져오기</button>
+</div>
+
+<section class="cash-view" data-cash-view="ranking">
+  <div class="cash-layout">
+    <div class="card cash-rank-card">
+      <div class="card-title">효율 순위 <small>1 FC당 BP 기댓값</small>
+        <select class="select sm" id="rank-sort" aria-label="정렬">
+          <option value="bpPerFc">효율순</option>
+          <option value="highGradeChance">11강 확률순</option>
+          <option value="expectedValue">기댓값순</option>
+          <option value="priceInFc">가격 낮은순</option>
+        </select>
+      </div>
+      <div id="product-ranking"><div class="skeleton" style="height:360px"></div><p class="dim tiny" style="margin:10px 0 0">공식 확률표의 선수 순위 칸 수만 개에 실시간 시세를 붙이는 중이에요. 서버가 막 켜졌다면 1분 정도 걸릴 수 있어요.</p></div>
+    </div>
+    <div id="product-detail" class="cash-detail">
+      <div class="card empty dim" style="padding:40px 20px">왼쪽에서 상품을 고르면 구성품 기댓값, 칸별 확률, 개봉 시뮬레이션을 볼 수 있어요.</div>
+    </div>
+  </div>
+</section>
+
+<section class="cash-view hide" data-cash-view="custom">
+  <div class="cash-layout">
     <div class="card">
-      <div class="card-title">① 상품 정보</div>
+      <div class="card-title">내 상품 만들기 <small>가격 + 팩 구성</small></div>
       <div class="grid g-2" style="gap:10px">
-        <label class="field">상품 이름<input class="input" id="pack-name" placeholder="예: 26TOTY 5강 확정팩" maxlength="40"></label>
-        <label class="field">가격 (원 / FC)<input class="input" id="pack-price" inputmode="numeric" placeholder="예: 9,900"></label>
+        <label class="field">상품 이름<input class="input" id="custom-name" maxlength="40" placeholder="예: 친구가 산 패키지"></label>
+        <label class="field">가격 (FC)<input class="input" id="custom-price" inputmode="numeric" placeholder="예: 9,900"></label>
       </div>
-      <p class="dim tiny" style="margin:8px 0 0">FC는 1FC = 1원으로 계산해요. 넥슨캐시 상품도 결제 금액(원)을 그대로 넣으면 됩니다.</p>
+      <div class="row wrapable" style="gap:8px;margin-top:12px">
+        <input class="input" id="custom-pack-name" list="pack-name-list" placeholder="팩 이름 검색 (공식 확률표 / 가져온 팩)" style="flex:1;min-width:200px">
+        <input class="input" id="custom-pack-count" type="number" min="1" max="999" value="1" style="width:80px" aria-label="개수">
+        <button class="btn" id="custom-add">추가</button>
+      </div>
+      <datalist id="pack-name-list"></datalist>
+      <div id="custom-contents" class="custom-contents"></div>
+      <button class="btn primary" id="custom-evaluate" style="width:100%;margin-top:12px">효율 계산하기</button>
+      <p class="dim tiny" style="margin:8px 0 0">캐시로 파는 상품은 10캐시 = 1FC 로 바꿔서 넣어 주세요. 목록에 없는 팩은 '확률표 가져오기'에서 추가할 수 있어요.</p>
     </div>
+    <div id="custom-detail" class="cash-detail"></div>
+  </div>
+</section>
 
+<section class="cash-view hide" data-cash-view="import">
+  <div class="cash-layout">
     <div class="card">
-      <div class="card-title">② 구성품 <small id="item-summary">0개</small></div>
-      <div class="tabs sm" id="add-mode-tabs">
-        <button type="button" class="on" data-add-mode="datacenter">시즌으로 불러오기</button>
-        <button type="button" data-add-mode="player">선수 직접 추가</button>
-        <button type="button" data-add-mode="manual">BP/아이템 직접 입력</button>
-      </div>
-      <div class="add-panel" data-add-panel="datacenter">
-        <div class="grid g-3" style="gap:8px">
-          <label class="field">시즌<select class="select" id="load-season"><option value="">불러오는 중…</option></select></label>
-          <label class="field">강화<select class="select" id="load-grade"></select></label>
-          <label class="field">최소 OVR<input class="input" id="load-ovr" type="number" inputmode="numeric" placeholder="선택"></label>
-        </div>
-        <button class="btn" id="load-players" style="width:100%;margin-top:10px">이 시즌 선수 전부 추가 (확률 균등)</button>
-        <p class="dim tiny" style="margin:8px 0 0">"OO 시즌 N강 확정팩"처럼 시즌 전체에서 1명이 나오는 상품에 쓰세요. 확률은 아래 표에서 바꿀 수 있어요.</p>
-      </div>
-      <div class="add-panel hide" data-add-panel="player">
-        <button class="btn" id="add-player" style="width:100%">🔎 선수 검색해서 추가 (강화 단계 선택)</button>
-        <p class="dim tiny" style="margin:8px 0 0">특정 선수 확정팩 / 선택팩 구성에 쓰세요. 시세는 데이터센터에서 자동으로 가져와요.</p>
-      </div>
-      <form class="add-panel hide row wrapable" data-add-panel="manual" id="manual-form" style="gap:8px">
-        <input class="input" name="label" placeholder="항목 이름 (예: 꽝 BP 500만)" style="flex:2;min-width:140px" required>
-        <input class="input" name="value" inputmode="numeric" placeholder="BP 가치" style="flex:1;min-width:110px" required>
-        <input class="input" name="weight" type="number" step="0.001" min="0" placeholder="확률 %" style="width:90px" required>
-        <button class="btn">추가</button>
-      </form>
-      <div class="item-table-wrap"><table class="table item-table">
-        <thead><tr><th>구성품</th><th class="r">BP 가치</th><th class="r">확률 (%)</th><th></th></tr></thead>
-        <tbody id="item-body"></tbody>
-      </table></div>
-      <div class="row wrapable" style="margin-top:10px;gap:6px">
-        <button class="btn sm ghost" id="normalize-weights">확률 합 100%로 맞추기</button>
-        <button class="btn sm ghost" id="equalize-weights">확률 균등하게</button>
-        <span class="spacer"></span>
-        <button class="btn sm ghost" id="clear-items">구성품 비우기</button>
-      </div>
-    </div>
-  </section>
-
-  <section class="grid" style="gap:16px">
-    <div class="card cash-result" id="cash-result">
-      <div class="card-title">③ 효율 분석</div>
-      <div class="empty dim" style="padding:30px">가격과 구성품을 넣으면 바로 계산돼요.</div>
+      <div class="card-title">넥슨 확률표 가져오기</div>
+      <ol class="import-steps">
+        <li><a href="https://iteminfo.nexon.com/probability/fco" target="_blank" rel="noopener">넥슨 확률형 아이템 페이지 ↗</a>에서 원하는 상자를 열어요.</li>
+        <li>표 전체를 드래그해서 복사(Ctrl+C)해요. 제목부터 마지막 줄까지 통째로 복사해도 괜찮아요.</li>
+        <li>아래에 붙여넣으면 칸 종류(선수 순위 / BP / 다른 팩)를 자동으로 나눠요.</li>
+      </ol>
+      <label class="field">팩 이름 (확률표 제목 그대로)<input class="input" id="import-name" maxlength="120" placeholder="예: DR, 26KB Top Price 165 (8~9강)"></label>
+      <label class="field" style="margin-top:8px">확률표 붙여넣기<textarea class="input textarea tall" id="import-text" placeholder="아이템	개수	확률&#10;DR, 26KB	개봉일 0~1시 사이 기준가 TOP 1	1	0.0006896076132681%&#10;…"></textarea></label>
+      <div id="import-preview" class="import-preview"></div>
+      <button class="btn primary" id="import-save" style="width:100%;margin-top:10px" disabled>이 팩 저장</button>
+      <p class="dim tiny" style="margin:8px 0 0">가져온 팩은 이 브라우저에만 저장되고, '내 상품 계산'에서 구성품으로 쓸 수 있어요. "기준가 TOP" 팩은 이름에 (8~9강, 115+) 같은 강화·OVR 조건이 있어야 계산돼요.</p>
     </div>
     <div class="card">
-      <div class="card-title">④ 직접 까보기</div>
-      <div class="row wrapable" style="gap:8px">
-        <button class="btn gold" data-open-count="1" style="flex:1">1개 개봉</button>
-        <button class="btn" data-open-count="10" style="flex:1">10개</button>
-        <button class="btn" data-open-count="100" style="flex:1">100개</button>
-        <button class="btn ghost" id="reset-opening">초기화</button>
-      </div>
-      <div class="open-stats" id="open-stats"></div>
-      <div class="open-log" id="open-log"></div>
+      <div class="card-title">가져온 팩 <small id="imported-count"></small></div>
+      <div id="imported-list"></div>
     </div>
-    <div class="card">
-      <div class="card-title">⑤ 1만 회 시뮬레이션 <small>같은 상품을 N개 샀을 때</small></div>
-      <div class="row wrapable" style="gap:8px">
-        <label class="field" style="flex:1">구매 개수<input class="input" id="monte-count" type="number" min="1" max="1000" value="10"></label>
-        <button class="btn primary" id="run-monte" style="align-self:flex-end">10,000회 돌리기</button>
-      </div>
-      <div id="monte-result"></div>
-    </div>
-  </section>
-</div>
-
-<div class="card" style="margin-top:16px">
-  <div class="card-title">💎 내가 저장한 상품 효율 순위 <button class="btn sm primary" id="save-product">현재 상품 저장</button></div>
-  <div id="product-ranking"></div>
-  <p class="dim tiny" style="margin:10px 0 0">시세는 저장 시점 기준이에요. 랭킹은 이 브라우저에만 저장돼요. 구성·확률은 게임 내 확률 공개 페이지를 확인해 직접 입력해 주세요.</p>
-</div>
+  </div>
+</section>
 </main>
 <script src="/socket.io/socket.io.js"></script>
 <script type="module" src="/js/cash.js"></script>

@@ -33,7 +33,7 @@ const SIMULATION_RUNS = 10000;
 const MAX_TRIES_PER_RUN = 20000;
 const MAX_AUTO_TRIES = 5000;
 
-const getCardTier = (grade) => (grade >= 11 ? 'red' : grade >= 8 ? 'gold' : grade >= 5 ? 'silver' : grade >= 2 ? 'bronze' : 'none');
+const getCardTier = (grade) => (grade >= 11 ? 'platinum' : grade >= 8 ? 'gold' : grade >= 5 ? 'silver' : grade >= 2 ? 'bronze' : 'none');
 const readSavedRates = () => {
     const savedRates = localStore.get(RATE_STORAGE_KEY, null);
     return Array.isArray(savedRates) && savedRates.length === MAX_GRADE - 1 ? savedRates : DEFAULT_SUCCESS_RATES.slice();

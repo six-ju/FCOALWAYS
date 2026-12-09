@@ -1,18 +1,10 @@
-import {
-    renderLayout,
-    findElement,
-    findElements,
-    requestApi,
-    escapeHtml,
-    formatBP,
-    formatNumber,
-    localStore,
-    showToast,
-    openPlayerPicker,
-    createPlayerImageTag,
-    GRADE_LIST,
-    createGradeBadge,
-} from './common.js';
+/**
+ * 현질 효율 — 넥슨 공식 확률표 × 데이터센터 실시간 시세
+ *  - 판매 상품 효율 순위 (서버 계산)
+ *  - 상품 상세: 구성품 기댓값, 팩별 칸 확률, 개봉 시뮬레이션, 1만 회 몬테카를로
+ *  - 내 상품 계산 / 넥슨 확률표 붙여넣기 가져오기
+ */
+import { renderLayout, findElement, findElements, requestApi, escapeHtml, formatBP, formatNumber, localStore, showToast, createGradeBadge } from './common.js';
 
 await renderLayout();
 const Chart = window.Chart;
@@ -21,421 +13,736 @@ if (Chart) {
     Chart.defaults.borderColor = '#1f2a36';
 }
 
-const SIMULATION_RUNS = 10000;
-const MAX_OPEN_LOG = 60;
-const MAX_ITEMS = 300;
-const WON_PER_THOUSAND = 1000;
-const DRAFT_STORAGE_KEY = 'cashDraft';
-const PRODUCT_STORAGE_KEY = 'cashProducts';
+const CASH_PER_FC = 10;
+const HIGH_GRADE_THRESHOLD = 11;
+const MONTE_CARLO_RUNS = 10000;
+const MAX_OPEN_LOG = 80;
+const BREAKDOWN_PREVIEW_COUNT = 15;
+const MAX_PACK_DEPTH = 8;
+const IMPORTED_PACKS_KEY = 'importedPacks';
+const CUSTOM_PRODUCT_KEY = 'customProduct';
+const JACKPOT_MULTIPLIER = 3;
 
-// ---------- 상태 ----------
-// 구성품: { label, value(BP), weight(확률 %), spid?, grade? }
-const packState = localStore.get(DRAFT_STORAGE_KEY, null) || { name: '', price: 0, items: [] };
-const openingState = { openedCount: 0, totalValue: 0, bestItem: null, logEntries: [] };
-let monteChart = null;
+let productRanking = null;
+let selectedProductId = new URLSearchParams(location.search).get('product') || '';
 
-const packNameInput = findElement('#pack-name');
-const packPriceInput = findElement('#pack-price');
-const itemBody = findElement('#item-body');
-
-const parseNumberInput = (text) => Number(String(text).replace(/[^\d.]/g, '')) || 0;
-const formatInputNumber = (inputElement) => {
-    const digits = inputElement.value.replace(/[^\d]/g, '');
-    inputElement.value = digits ? Number(digits).toLocaleString('ko-KR') : '';
+// ---------- 공통 포맷 ----------
+const formatPercent = (chance, digits = 2) => {
+    const percentValue = chance * 100;
+    if (percentValue > 0 && percentValue < 0.01) return '<0.01%';
+    return percentValue.toFixed(digits).replace(/\.?0+$/, '') + '%';
 };
-const saveDraft = () => localStore.set(DRAFT_STORAGE_KEY, packState);
+const formatPrice = (product) =>
+    product.currency === '캐시'
+        ? `${formatNumber(product.price)}캐시 <small class="dim">(${formatNumber(product.priceInFc)} FC)</small>`
+        : `${formatNumber(product.price)} FC <small class="dim">(${formatNumber(product.priceInWon)}원)</small>`;
 
-// ---------- 확률 계산 ----------
-const getTotalWeight = () => packState.items.reduce((sum, item) => sum + Math.max(0, item.weight), 0);
+// ---------- 탭 ----------
+findElement('#cash-tabs').addEventListener('click', (event) => {
+    const tabButton = event.target.closest('[data-cash-tab]');
+    if (!tabButton) return;
+    findElements('#cash-tabs button').forEach((button) => button.classList.toggle('on', button === tabButton));
+    findElements('.cash-view').forEach((view) => view.classList.toggle('hide', view.dataset.cashView !== tabButton.dataset.cashTab));
+});
 
-function calculatePackStatistics() {
-    const totalWeight = getTotalWeight();
-    if (!packState.items.length || totalWeight <= 0) return null;
-    const expectedValue = packState.items.reduce((sum, item) => sum + item.value * (Math.max(0, item.weight) / totalWeight), 0);
-    const sortedValues = packState.items.filter((item) => item.weight > 0).map((item) => item.value);
-    const efficiencyPerThousand = packState.price > 0 ? (expectedValue / packState.price) * WON_PER_THOUSAND : 0;
-    // 기댓값 이상이 나올 확률 — 대부분 팩은 소수 대박이 기댓값을 끌어올려서 이 확률이 낮다
-    const aboveExpectedChance = packState.items.filter((item) => item.value >= expectedValue).reduce((sum, item) => sum + Math.max(0, item.weight), 0) / totalWeight;
-    const sortedByValue = [...packState.items].filter((item) => item.weight > 0).sort((firstItem, secondItem) => firstItem.value - secondItem.value);
-    let cumulativeWeight = 0;
-    const medianItem = sortedByValue.find((item) => (cumulativeWeight += item.weight) >= totalWeight / 2);
-    return {
-        totalWeight,
-        expectedValue,
-        minValue: Math.min(...sortedValues),
-        maxValue: Math.max(...sortedValues),
-        medianValue: medianItem?.value || 0,
-        efficiencyPerThousand,
-        aboveExpectedChance,
+// =========================================================
+// 시뮬레이터 (팩 트리에서 무작위로 뽑기)
+// =========================================================
+function createPackSampler(packTree) {
+    const cumulativeByPack = new Map();
+    const getCumulative = (pack) => {
+        if (!cumulativeByPack.has(pack.name)) {
+            let runningPercent = 0;
+            cumulativeByPack.set(
+                pack.name,
+                Float64Array.from(pack.entries, (entry) => (runningPercent += entry.percent)),
+            );
+        }
+        return cumulativeByPack.get(pack.name);
     };
-}
-
-/** 누적 확률표로 1개 뽑기 */
-function createItemDrawer() {
-    const drawableItems = packState.items.filter((item) => item.weight > 0);
-    const cumulativeWeights = [];
-    let runningWeight = 0;
-    for (const item of drawableItems) cumulativeWeights.push((runningWeight += item.weight));
-    return () => {
-        const randomPoint = Math.random() * runningWeight;
+    const findEntryIndex = (cumulativeList, targetPercent) => {
         let lowIndex = 0;
-        let highIndex = cumulativeWeights.length - 1;
+        let highIndex = cumulativeList.length - 1;
+        if (highIndex < 0 || targetPercent >= cumulativeList[highIndex]) return -1;
         while (lowIndex < highIndex) {
             const middleIndex = (lowIndex + highIndex) >> 1;
-            if (cumulativeWeights[middleIndex] < randomPoint) lowIndex = middleIndex + 1;
-            else highIndex = middleIndex;
+            if (cumulativeList[middleIndex] > targetPercent) highIndex = middleIndex;
+            else lowIndex = middleIndex + 1;
         }
-        return drawableItems[lowIndex];
+        return lowIndex;
     };
-}
 
-// ---------- 렌더링 ----------
-function renderItemTable() {
-    const totalWeight = getTotalWeight();
-    findElement('#item-summary').textContent = `${packState.items.length}개 · 확률 합 ${+totalWeight.toFixed(3)}%`;
-    if (!packState.items.length) {
-        itemBody.innerHTML = '<tr><td colspan="4" class="dim" style="text-align:center;padding:24px">구성품을 추가해 주세요</td></tr>';
-        return;
+    /** outcome = { value, highGradeCount, pulls? } 에 결과를 더한다 */
+    function applyEntry(entry, outcome, depth) {
+        for (let repeatIndex = 0; repeatIndex < entry.amount; repeatIndex++) {
+            if (entry.kind === 'pack') {
+                openPack(entry.label, outcome, depth + 1);
+                continue;
+            }
+            outcome.value += entry.value;
+            if (entry.kind === 'player' && entry.grade >= HIGH_GRADE_THRESHOLD) outcome.highGradeCount += 1;
+            outcome.pulls?.push(entry);
+        }
     }
-    itemBody.innerHTML = packState.items
-        .map(
-            (item, itemIndex) => `<tr>
-                <td><div class="pl">${item.spid ? createPlayerImageTag({ spid: item.spid }, { className: 'pl-img sm' }) : '<span class="item-icon">💰</span>'}
-                    <span class="pl-name">${item.grade ? createGradeBadge(item.grade) + ' ' : ''}${escapeHtml(item.label)}</span></div></td>
-                <td class="r"><input class="cell-input" data-item-index="${itemIndex}" data-field="value" inputmode="numeric" value="${item.value.toLocaleString('ko-KR')}"></td>
-                <td class="r"><input class="cell-input sm" data-item-index="${itemIndex}" data-field="weight" type="number" step="0.001" min="0" value="${+item.weight.toFixed(4)}"></td>
-                <td class="r"><button class="link-btn dim" data-remove-item="${itemIndex}" aria-label="삭제">✕</button></td>
-            </tr>`,
-        )
-        .join('');
-}
 
-function renderAnalysis() {
-    const resultElement = findElement('#cash-result');
-    const packStatistics = calculatePackStatistics();
-    if (!packStatistics) {
-        resultElement.innerHTML = '<div class="card-title">③ 효율 분석</div><div class="empty dim" style="padding:30px">가격과 구성품을 넣으면 바로 계산돼요.</div>';
-        return;
+    function openPack(packName, outcome, depth = 0) {
+        const pack = packTree[packName];
+        if (!pack || depth > MAX_PACK_DEPTH) return outcome;
+        if (pack.mode === 'bundle') {
+            for (const entry of pack.entries) if (Math.random() * 100 < entry.percent) applyEntry(entry, outcome, depth);
+        } else {
+            const cumulativeList = getCumulative(pack);
+            const entryIndex = findEntryIndex(cumulativeList, Math.random() * 100);
+            if (entryIndex >= 0) applyEntry(pack.entries[entryIndex], outcome, depth);
+        }
+        return outcome;
     }
-    const bestSavedProduct = getSavedProducts()[0];
-    const comparedToBest = bestSavedProduct && packStatistics.efficiencyPerThousand ? (packStatistics.efficiencyPerThousand / bestSavedProduct.efficiencyPerThousand) * 100 : 0;
-    resultElement.innerHTML = `
-        <div class="card-title">③ 효율 분석 ${Math.abs(packStatistics.totalWeight - 100) > 0.01 ? '<small class="lose">확률 합이 100%가 아니에요 (비율로 계산)</small>' : ''}</div>
-        <div class="eff-hero">
-            <div><small>1,000원당 BP</small><b class="num">${packState.price ? formatBP(packStatistics.efficiencyPerThousand) : '가격 입력'}</b></div>
-            <div><small>1개 기댓값</small><b class="num">${formatBP(packStatistics.expectedValue)}</b></div>
+
+    /** 상품 1개 개봉 (구성품 전체) */
+    function openProduct(productContents, collectPulls = false) {
+        const outcome = { value: 0, highGradeCount: 0, pulls: collectPulls ? [] : null };
+        for (const content of productContents) for (let countIndex = 0; countIndex < content.count; countIndex++) openPack(content.name, outcome);
+        return outcome;
+    }
+    return { openProduct, openPack };
+}
+
+// =========================================================
+// 상품 상세 화면 (판매 상품 / 내 상품 공용)
+// =========================================================
+function renderProductDetail(container, detail) {
+    const { product, packTree } = detail;
+    const packSampler = createPackSampler(packTree);
+    const contributionTotal = product.expectedValue || 1;
+    let openedProductCount = 0;
+    let openedTotalValue = 0;
+    let openedHighGradeCount = 0;
+    let bestPull = null;
+    let openLogItems = [];
+    let monteChart = null;
+
+    container.innerHTML = `
+        <div class="card cash-detail-head">
+            <div class="row" style="gap:10px;align-items:flex-start">
+                <div style="flex:1;min-width:0">
+                    <h2 class="cash-product-name">${escapeHtml(product.name)}</h2>
+                    <div class="dim tiny">${formatPrice(product)}${product.period ? ' · 판매 ' + escapeHtml(product.period) : ''}${product.extras ? ' · 추가 지급: ' + escapeHtml(product.extras) + ' (가치 미반영)' : ''}</div>
+                </div>
+                <button class="btn sm ghost" data-share-product title="링크 복사" aria-label="링크 복사">🔗</button>
+            </div>
+            <div class="eff-hero" style="margin-top:12px">
+                <div><small>1 FC당 BP</small><b class="num">${formatNumber(Math.round(product.bpPerFc))}</b></div>
+                <div><small>상품 1개 기댓값</small><b class="num">${formatBP(product.expectedValue)}</b></div>
+            </div>
+            <div class="grid g-3 cash-tiles">
+                <div class="tile"><div class="k">${HIGH_GRADE_THRESHOLD}강+ 1장 이상</div><div class="v num">${formatPercent(product.highGradeChance)}</div></div>
+                <div class="tile"><div class="k">1억 BP당 비용</div><div class="v num">${formatNumber(Math.round(product.wonPerHundredMillionBp))}<small>원</small></div></div>
+                <div class="tile"><div class="k">구성품</div><div class="v num">${product.contents.reduce((sum, content) => sum + content.count, 0)}<small>개</small></div></div>
+            </div>
+            ${
+                product.unknownItemNames.length
+                    ? `<div class="notice warn">⚠️ 가치를 매길 수 없는 칸이 있어 0 BP로 계산했어요: ${product.unknownItemNames.map(escapeHtml).join(', ')}</div>`
+                    : ''
+            }
         </div>
-        <div class="grid g-2" style="gap:8px;margin-top:10px">
-            <div class="tile"><div class="k">최저 / 최고</div><div class="v num" style="font-size:19px">${formatBP(packStatistics.minValue)} ~ ${formatBP(packStatistics.maxValue)}</div></div>
-            <div class="tile"><div class="k">중앙값 (반은 이것보다 적게 나옴)</div><div class="v num" style="font-size:19px">${formatBP(packStatistics.medianValue)}</div></div>
-            <div class="tile"><div class="k">기댓값 이상 나올 확률</div><div class="v num" style="font-size:19px">${(packStatistics.aboveExpectedChance * 100).toFixed(1)}<small>%</small></div></div>
-            <div class="tile"><div class="k">저장한 1위 상품 대비</div><div class="v num" style="font-size:19px">${comparedToBest ? comparedToBest.toFixed(0) + '<small>%</small>' : '-'}</div></div>
+
+        <div class="card">
+            <div class="card-title">구성품별 기댓값 <small>눌러서 칸별 확률 보기</small></div>
+            <div class="content-list">
+                ${product.contents
+                    .map(
+                        (content) => `<button type="button" class="content-row" data-open-pack="${escapeHtml(content.name)}">
+                            <span class="content-name">${escapeHtml(content.name)}${content.count > 1 ? ` <b class="dim">×${content.count}</b>` : ''}${content.found ? '' : ' <span class="chip warn">확률표 없음</span>'}</span>
+                            <span class="num">${formatBP(content.expectedValue * content.count)}</span>
+                            <span class="share-bar"><i style="width:${((content.expectedValue * content.count) / contributionTotal) * 100}%"></i></span>
+                            <small class="dim num">${formatPercent((content.expectedValue * content.count) / contributionTotal, 1)}</small>
+                        </button>`,
+                    )
+                    .join('')}
+            </div>
+            <div class="pack-breakdown" data-breakdown></div>
         </div>
-        <p class="dim tiny" style="margin:10px 0 0">${
-            packStatistics.aboveExpectedChance < 0.3
-                ? '⚠️ 기댓값은 소수의 대박이 끌어올린 값이에요. 대부분은 <b>중앙값</b> 근처가 나온다고 보는 게 현실적이에요.'
-                : '기댓값과 중앙값 차이가 크지 않은 비교적 안정적인 상품이에요.'
-        }</p>`;
-}
 
-function renderAll() {
-    renderItemTable();
-    renderAnalysis();
-    saveDraft();
-}
+        <div class="card">
+            <div class="card-title">직접 까보기</div>
+            <div class="row wrapable" style="gap:8px">
+                <button class="btn gold" data-open-count="1" style="flex:1">1개 개봉</button>
+                <button class="btn" data-open-count="10" style="flex:1">10개</button>
+                <button class="btn" data-open-count="100" style="flex:1">100개</button>
+                <button class="btn ghost" data-reset-opening>초기화</button>
+            </div>
+            <div data-open-stats></div>
+            <div class="open-log" data-open-log></div>
+        </div>
 
-// ---------- 입력 이벤트 ----------
-packNameInput.value = packState.name;
-packPriceInput.value = packState.price ? packState.price.toLocaleString('ko-KR') : '';
-packNameInput.addEventListener('input', () => {
-    packState.name = packNameInput.value;
-    saveDraft();
-});
-packPriceInput.addEventListener('input', () => {
-    formatInputNumber(packPriceInput);
-    packState.price = parseNumberInput(packPriceInput.value);
-    renderAnalysis();
-    saveDraft();
-});
+        <div class="card">
+            <div class="card-title">1만 회 시뮬레이션 <small>이 상품을 N개 샀을 때</small></div>
+            <div class="row wrapable" style="gap:8px;align-items:flex-end">
+                <label class="field" style="flex:1">구매 개수
+                    <select class="select" data-monte-count>
+                        <option value="1">1개</option><option value="5">5개</option><option value="10" selected>10개</option><option value="30">30개</option>
+                    </select></label>
+                <button class="btn primary" data-run-monte>10,000회 돌리기</button>
+            </div>
+            <div data-monte-result></div>
+        </div>`;
 
-itemBody.addEventListener('change', (event) => {
-    const cellInput = event.target.closest('[data-item-index]');
-    if (!cellInput) return;
-    const item = packState.items[Number(cellInput.dataset.itemIndex)];
-    item[cellInput.dataset.field] = Math.max(0, parseNumberInput(cellInput.value));
-    renderAll();
-});
-itemBody.addEventListener('click', (event) => {
-    const removeButton = event.target.closest('[data-remove-item]');
-    if (!removeButton) return;
-    packState.items.splice(Number(removeButton.dataset.removeItem), 1);
-    renderAll();
-});
-
-findElement('#add-mode-tabs').addEventListener('click', (event) => {
-    const modeButton = event.target.closest('[data-add-mode]');
-    if (!modeButton) return;
-    findElements('#add-mode-tabs button').forEach((button) => button.classList.toggle('on', button === modeButton));
-    findElements('[data-add-panel]').forEach((panel) => panel.classList.toggle('hide', panel.dataset.addPanel !== modeButton.dataset.addMode));
-});
-
-function addItems(newItems) {
-    const availableSlots = MAX_ITEMS - packState.items.length;
-    if (availableSlots <= 0) return showToast(`구성품은 최대 ${MAX_ITEMS}개까지예요`);
-    packState.items.push(...newItems.slice(0, availableSlots));
-    renderAll();
-}
-
-// 시즌 전체 불러오기
-const loadGradeSelect = findElement('#load-grade');
-loadGradeSelect.innerHTML = GRADE_LIST.map((grade) => `<option value="${grade}" ${grade === 5 ? 'selected' : ''}>${grade}강</option>`).join('');
-requestApi('/api/datacenter/options')
-    .then(({ seasons }) => {
-        findElement('#load-season').innerHTML = seasons.map((season) => `<option value="${season.id}">${escapeHtml(season.code.toUpperCase())} · ${escapeHtml(season.name)}</option>`).join('');
-    })
-    .catch(() => {
-        findElement('#load-season').innerHTML = '<option value="">시즌 목록 로딩 실패</option>';
-    });
-
-findElement('#load-players').onclick = async (event) => {
-    const loadButton = event.currentTarget;
-    const seasonId = findElement('#load-season').value;
-    const grade = Number(loadGradeSelect.value);
-    if (!seasonId) return;
-    loadButton.disabled = true;
-    loadButton.textContent = '불러오는 중…';
-    try {
-        const queryParams = new URLSearchParams({ seasons: seasonId, grade, ovrMin: findElement('#load-ovr').value || '' });
-        const playerList = await requestApi(`/api/datacenter/players?${queryParams}`);
-        const pricedPlayers = playerList.filter((player) => player.bpByGrade[grade - 1] > 0);
-        if (!pricedPlayers.length) {
-            showToast('시세가 있는 선수가 없어요');
+    // ---------- 팩 칸별 확률 ----------
+    const breakdownElement = findElement('[data-breakdown]', container);
+    const breadcrumbStack = [];
+    function renderPackBreakdown(packName, { isNested = false, showAll = false } = {}) {
+        const pack = packTree[packName];
+        if (!pack) {
+            breakdownElement.innerHTML = `<div class="empty dim">이 팩의 확률표가 없어요.</div>`;
             return;
         }
-        const equalWeight = 100 / pricedPlayers.length;
-        addItems(pricedPlayers.map((player) => ({ label: player.name, value: player.bpByGrade[grade - 1], weight: equalWeight, spid: player.spid, grade })));
-        showToast(`${pricedPlayers.length}명 추가했어요${playerList.length > pricedPlayers.length ? ` (시세 없는 ${playerList.length - pricedPlayers.length}명 제외)` : ''}`);
-    } catch (error) {
-        showToast(error.message);
-    } finally {
-        loadButton.disabled = false;
-        loadButton.textContent = '이 시즌 선수 전부 추가 (확률 균등)';
+        if (!isNested) breadcrumbStack.length = 0;
+        if (breadcrumbStack.at(-1) !== packName) breadcrumbStack.push(packName);
+        const entryContributions = pack.entries
+            .map((entry) => ({ entry, contribution: (entry.percent / 100) * entry.amount * entry.value }))
+            .sort((first, second) => second.contribution - first.contribution);
+        const visibleEntries = showAll ? entryContributions : entryContributions.slice(0, BREAKDOWN_PREVIEW_COUNT);
+        const packExpected = pack.expectedValue || 1;
+        const describeRule = (rule) =>
+            rule ? `${rule.minGrade}${rule.maxGrade !== rule.minGrade ? '~' + rule.maxGrade : ''}강${rule.minOvr ? `, OVR ${rule.minOvr}+` : ''}` : '조건 없음';
+        const ladderText = pack.rankLadders
+            .map(
+                (ladder) =>
+                    `<div class="ladder-note">🏷️ 시즌 <b>${escapeHtml(ladder.seasons)}</b> · ${describeRule(ladder.rule)} · 시세 순위 ${formatNumber(ladder.coveredCount)}/${formatNumber(ladder.slotCount)}칸 확인${
+                        ladder.missingSeasons.length ? ` · <span class="lose">찾지 못한 시즌: ${escapeHtml(ladder.missingSeasons.join(', '))}</span>` : ''
+                    }</div>`,
+            )
+            .join('');
+
+        breakdownElement.innerHTML = `
+            <div class="breakdown-head">
+                <div class="crumbs">${breadcrumbStack
+                    .map((crumbName, crumbIndex) => `<button type="button" class="link-btn" data-crumb="${crumbIndex}">${escapeHtml(crumbName.length > 28 ? crumbName.slice(0, 27) + '…' : crumbName)}</button>`)
+                    .join('<span class="dim">›</span>')}</div>
+                <span class="chip ${pack.mode === 'bundle' ? 'on' : ''}">${pack.mode === 'bundle' ? '모두 지급' : '하나 뽑기'}</span>
+            </div>
+            <div class="dim tiny">기댓값 <b class="num" style="color:var(--gold)">${formatBP(pack.expectedValue)}</b> · ${formatNumber(pack.entries.length)}칸 · ${HIGH_GRADE_THRESHOLD}강+ 확률 ${formatPercent(1 - pack.noHighGradeChance)}${pack.period ? ' · ' + escapeHtml(pack.period) : ''}${
+                pack.sn ? ` · <a href="https://iteminfo.nexon.com/probability/fco?sn=${pack.sn}" target="_blank" rel="noopener">넥슨 확률표 ↗</a>` : ''
+            }</div>
+            ${ladderText}
+            <div class="table-wrap"><table class="table entry-table">
+                <thead><tr><th>칸</th><th class="r">확률</th><th class="r">가치</th><th class="r">비중</th></tr></thead>
+                <tbody>${visibleEntries
+                    .map(({ entry, contribution }) => {
+                        let labelHtml = escapeHtml(entry.label);
+                        if (entry.kind === 'player')
+                            labelHtml = `<a class="entry-player" href="/player?spid=${entry.spid}&grade=${entry.grade}">${entry.seasonImageUrl ? `<img src="${entry.seasonImageUrl}" alt="">` : ''}${createGradeBadge(entry.grade)} ${escapeHtml(entry.label.replace(/ \d+강$/, ''))}</a><small class="dim"> TOP ${entry.rank} · OVR ${entry.ovr}</small>`;
+                        if (entry.kind === 'pack') labelHtml = `<button type="button" class="link-btn" data-nested-pack="${escapeHtml(entry.label)}">📦 ${escapeHtml(entry.label)}</button>`;
+                        if (entry.kind === 'bp') labelHtml = `💰 ${escapeHtml(entry.label)}`;
+                        if (entry.kind === 'unknown') labelHtml = `❔ ${escapeHtml(entry.label)} <small class="dim">(가치 미반영)</small>`;
+                        return `<tr>
+                            <td>${labelHtml}${entry.amount > 1 && entry.kind !== 'bp' ? ` <b class="dim">×${entry.amount}</b>` : ''}</td>
+                            <td class="r num">${formatPercent(entry.percent / 100, 4)}</td>
+                            <td class="r num">${formatBP(entry.value * entry.amount)}</td>
+                            <td class="r nowrap"><span class="share-bar sm"><i style="width:${Math.min(100, (contribution / packExpected) * 100)}%"></i></span> <small class="num">${formatPercent(contribution / packExpected, 1)}</small></td>
+                        </tr>`;
+                    })
+                    .join('')}</tbody>
+            </table></div>
+            ${
+                entryContributions.length > BREAKDOWN_PREVIEW_COUNT && !showAll
+                    ? `<button class="btn sm ghost" data-show-all-entries style="width:100%;margin-top:8px">기댓값 비중 순 전체 ${formatNumber(entryContributions.length)}칸 보기</button>`
+                    : ''
+            }`;
+        breakdownElement.dataset.packName = packName;
     }
-};
 
-findElement('#add-player').onclick = async () => {
-    const pickedPlayer = await openPlayerPicker({ title: '구성품 선수 추가', withGrade: true, grade: 5 });
-    if (!pickedPlayer) return;
-    try {
-        const playerList = await requestApi(`/api/datacenter/players?name=${encodeURIComponent(pickedPlayer.name)}`);
-        const gradePrice = playerList.find((player) => player.spid === pickedPlayer.spid)?.bpByGrade[pickedPlayer.grade - 1] || 0;
-        if (!gradePrice) showToast('시세를 찾지 못했어요. BP 가치를 직접 입력해 주세요.');
-        addItems([{ label: pickedPlayer.name, value: gradePrice, weight: 1, spid: pickedPlayer.spid, grade: pickedPlayer.grade }]);
-    } catch (error) {
-        showToast(error.message);
-    }
-};
-
-const manualForm = findElement('#manual-form');
-manualForm.value.addEventListener('input', () => formatInputNumber(manualForm.value));
-manualForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    addItems([{ label: manualForm.label.value.trim().slice(0, 40), value: parseNumberInput(manualForm.value.value), weight: Number(manualForm.weight.value) || 0 }]);
-    manualForm.reset();
-});
-
-findElement('#normalize-weights').onclick = () => {
-    const totalWeight = getTotalWeight();
-    if (!totalWeight) return;
-    packState.items.forEach((item) => (item.weight = (item.weight / totalWeight) * 100));
-    renderAll();
-};
-findElement('#equalize-weights').onclick = () => {
-    if (!packState.items.length) return;
-    packState.items.forEach((item) => (item.weight = 100 / packState.items.length));
-    renderAll();
-};
-findElement('#clear-items').onclick = () => {
-    packState.items = [];
-    renderAll();
-};
-
-// ---------- 직접 까보기 ----------
-function renderOpening() {
-    const { openedCount, totalValue, bestItem, logEntries } = openingState;
-    const spentMoney = openedCount * packState.price;
-    findElement('#open-stats').innerHTML = openedCount
-        ? `<div class="grid g-4" style="gap:6px;margin-top:12px">
-            <div class="tile"><div class="k">개봉</div><div class="v num">${formatNumber(openedCount)}</div></div>
-            <div class="tile"><div class="k">쓴 돈</div><div class="v num" style="font-size:20px">${formatNumber(spentMoney)}<small>원</small></div></div>
-            <div class="tile"><div class="k">얻은 BP</div><div class="v num" style="font-size:20px;color:var(--gold)">${formatBP(totalValue)}</div></div>
-            <div class="tile"><div class="k">1,000원당</div><div class="v num" style="font-size:20px">${spentMoney ? formatBP((totalValue / spentMoney) * WON_PER_THOUSAND) : '-'}</div></div>
-        </div>
-        ${bestItem ? `<div class="best-pull">🏆 최고 획득: ${bestItem.grade ? createGradeBadge(bestItem.grade) : ''} <b>${escapeHtml(bestItem.label)}</b> <span class="num">${formatBP(bestItem.value)}</span></div>` : ''}`
-        : '';
-    findElement('#open-log').innerHTML = logEntries
-        .map(
-            (logEntry) => `<span class="pull ${logEntry.isJackpot ? 'jackpot' : ''}" title="${escapeHtml(logEntry.item.label)} ${formatBP(logEntry.item.value)}">
-                ${logEntry.item.spid ? createPlayerImageTag({ spid: logEntry.item.spid }, { className: 'pl-img sm' }) : '<span class="item-icon">💰</span>'}
-                <span class="pull-name">${escapeHtml(logEntry.item.label)}</span><span class="num">${formatBP(logEntry.item.value)}</span></span>`,
-        )
-        .join('');
-}
-
-findElements('[data-open-count]').forEach((openButton) =>
-    openButton.addEventListener('click', () => {
-        const packStatistics = calculatePackStatistics();
-        if (!packStatistics) return showToast('구성품을 먼저 추가해 주세요');
-        const drawItem = createItemDrawer();
-        const openCount = Number(openButton.dataset.openCount);
-        for (let openIndex = 0; openIndex < openCount; openIndex++) {
-            const pulledItem = drawItem();
-            openingState.openedCount++;
-            openingState.totalValue += pulledItem.value;
-            if (!openingState.bestItem || pulledItem.value > openingState.bestItem.value) openingState.bestItem = pulledItem;
-            openingState.logEntries.unshift({ item: pulledItem, isJackpot: pulledItem.value >= packStatistics.expectedValue * 3 });
+    container.addEventListener('click', (event) => {
+        const packButton = event.target.closest('[data-open-pack]');
+        if (packButton) {
+            findElements('.content-row', container).forEach((row) => row.classList.toggle('on', row === packButton));
+            renderPackBreakdown(packButton.dataset.openPack);
+            return;
         }
-        openingState.logEntries.length = Math.min(openingState.logEntries.length, MAX_OPEN_LOG);
-        renderOpening();
-    }),
-);
-findElement('#reset-opening').onclick = () => {
-    Object.assign(openingState, { openedCount: 0, totalValue: 0, bestItem: null, logEntries: [] });
-    renderOpening();
-};
-
-// ---------- 1만 회 몬테카를로 ----------
-findElement('#run-monte').onclick = () => {
-    const packStatistics = calculatePackStatistics();
-    if (!packStatistics) return showToast('구성품을 먼저 추가해 주세요');
-    const purchaseCount = Math.max(1, Math.min(1000, Number(findElement('#monte-count').value) || 1));
-    const drawItem = createItemDrawer();
-    const totalValues = new Float64Array(SIMULATION_RUNS);
-    for (let runIndex = 0; runIndex < SIMULATION_RUNS; runIndex++) {
-        let runTotalValue = 0;
-        for (let purchaseIndex = 0; purchaseIndex < purchaseCount; purchaseIndex++) runTotalValue += drawItem().value;
-        totalValues[runIndex] = runTotalValue;
-    }
-    totalValues.sort();
-    const getValueAtPercentile = (percentile) => totalValues[Math.min(SIMULATION_RUNS - 1, Math.floor(percentile * SIMULATION_RUNS))];
-    const expectedTotalValue = packStatistics.expectedValue * purchaseCount;
-    const belowExpectedRuns = totalValues.filter((totalValue) => totalValue < expectedTotalValue).length;
-    const spentMoney = purchaseCount * packState.price;
-    const toEfficiencyText = (totalValue) => (spentMoney ? ` <small class="dim">(1,000원당 ${formatBP((totalValue / spentMoney) * WON_PER_THOUSAND)})</small>` : '');
-
-    findElement('#monte-result').innerHTML = `
-        <div class="grid g-2" style="gap:8px;margin-top:12px">
-            <div class="tile"><div class="k">운 나쁘면 (하위 10%)</div><div class="v num lose" style="font-size:20px">${formatBP(getValueAtPercentile(0.1))}${toEfficiencyText(getValueAtPercentile(0.1))}</div></div>
-            <div class="tile"><div class="k">보통 (중앙값)</div><div class="v num" style="font-size:20px">${formatBP(getValueAtPercentile(0.5))}${toEfficiencyText(getValueAtPercentile(0.5))}</div></div>
-            <div class="tile"><div class="k">운 좋으면 (상위 10%)</div><div class="v num win" style="font-size:20px">${formatBP(getValueAtPercentile(0.9))}${toEfficiencyText(getValueAtPercentile(0.9))}</div></div>
-            <div class="tile"><div class="k">기댓값보다 적게 받을 확률</div><div class="v num" style="font-size:20px">${((belowExpectedRuns / SIMULATION_RUNS) * 100).toFixed(1)}<small>%</small></div></div>
-        </div>
-        <div style="height:190px;margin-top:12px"><canvas id="monte-chart"></canvas></div>
-        <p class="dim tiny" style="margin:8px 0 0">${purchaseCount}개 구매 × ${SIMULATION_RUNS.toLocaleString()}회 · 총 ${formatNumber(spentMoney)}원 기준 · 기댓값 ${formatBP(expectedTotalValue)}</p>`;
-    renderMonteChart(totalValues, expectedTotalValue);
-};
-
-function renderMonteChart(sortedTotalValues, expectedTotalValue) {
-    if (!Chart) return;
-    const bucketCount = 20;
-    const lowestValue = sortedTotalValues[0];
-    const displayHighestValue = sortedTotalValues[Math.floor(SIMULATION_RUNS * 0.98)] || sortedTotalValues.at(-1);
-    const bucketWidth = Math.max(1, (displayHighestValue - lowestValue) / bucketCount);
-    const bucketRunCounts = new Array(bucketCount).fill(0);
-    for (const totalValue of sortedTotalValues) bucketRunCounts[Math.min(bucketCount - 1, Math.floor((totalValue - lowestValue) / bucketWidth))]++;
-    const expectedBucketIndex = Math.min(bucketCount - 1, Math.floor((expectedTotalValue - lowestValue) / bucketWidth));
-    monteChart?.destroy();
-    monteChart = new Chart(findElement('#monte-chart'), {
-        type: 'bar',
-        data: {
-            labels: bucketRunCounts.map((_, bucketIndex) => formatBP(lowestValue + bucketIndex * bucketWidth) + (bucketIndex === bucketCount - 1 ? '+' : '')),
-            datasets: [
-                {
-                    data: bucketRunCounts.map((runCount) => (runCount / SIMULATION_RUNS) * 100),
-                    backgroundColor: bucketRunCounts.map((_, bucketIndex) => (bucketIndex === expectedBucketIndex ? '#f2c14e' : 'rgba(25,230,140,.7)')),
-                    borderRadius: 3,
-                },
-            ],
-        },
-        options: {
-            maintainAspectRatio: false,
-            plugins: { legend: { display: false }, tooltip: { callbacks: { label: (tooltipItem) => `${tooltipItem.parsed.y.toFixed(1)}%` } } },
-            scales: { y: { ticks: { callback: (tickValue) => tickValue + '%' } }, x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 6 } } },
-        },
+        const nestedButton = event.target.closest('[data-nested-pack]');
+        if (nestedButton) {
+            renderPackBreakdown(nestedButton.dataset.nestedPack, { isNested: true });
+            return;
+        }
+        const crumbButton = event.target.closest('[data-crumb]');
+        if (crumbButton) {
+            const crumbIndex = Number(crumbButton.dataset.crumb);
+            const crumbPackName = breadcrumbStack[crumbIndex];
+            breadcrumbStack.length = crumbIndex;
+            renderPackBreakdown(crumbPackName, { isNested: true });
+            return;
+        }
+        if (event.target.closest('[data-show-all-entries]')) {
+            renderPackBreakdown(breakdownElement.dataset.packName, { isNested: true, showAll: true });
+            return;
+        }
+        const openButton = event.target.closest('[data-open-count]');
+        if (openButton) {
+            openProducts(Number(openButton.dataset.openCount));
+            return;
+        }
+        if (event.target.closest('[data-reset-opening]')) {
+            openedProductCount = 0;
+            openedTotalValue = 0;
+            openedHighGradeCount = 0;
+            bestPull = null;
+            openLogItems = [];
+            renderOpeningStats();
+            return;
+        }
+        if (event.target.closest('[data-run-monte]')) {
+            runMonteCarlo();
+            return;
+        }
+        if (event.target.closest('[data-share-product]')) {
+            navigator.clipboard?.writeText(location.href).then(() => showToast('링크를 복사했어요.'));
+        }
     });
+
+    // ---------- 직접 까보기 ----------
+    const describePull = (pull) => {
+        if (pull.kind === 'player') return `${createGradeBadge(pull.grade)}<span class="pull-name">${escapeHtml(pull.label.replace(/ \d+강$/, ''))}</span>`;
+        if (pull.kind === 'bp') return `<span class="pull-name">💰 BP</span>`;
+        return `<span class="pull-name">${escapeHtml(pull.label)}</span>`;
+    };
+    function openProducts(openCount) {
+        const newLogItems = [];
+        for (let openIndex = 0; openIndex < openCount; openIndex++) {
+            const outcome = packSampler.openProduct(product.contents, true);
+            openedProductCount += 1;
+            openedTotalValue += outcome.value;
+            openedHighGradeCount += outcome.highGradeCount;
+            for (const pull of outcome.pulls) {
+                if (!bestPull || pull.value > bestPull.value) bestPull = pull;
+                // 로그에는 선수와 큰 BP 만 (자잘한 BP 카드는 생략)
+                if (pull.kind === 'player' || pull.value >= product.expectedValue * 0.5) {
+                    const isJackpot = pull.value >= product.expectedValue * JACKPOT_MULTIPLIER;
+                    newLogItems.push(`<span class="pull ${isJackpot ? 'jackpot' : ''}">${describePull(pull)}<span class="num">${formatBP(pull.value)}</span></span>`);
+                }
+            }
+        }
+        openLogItems = [...newLogItems.reverse(), ...openLogItems].slice(0, MAX_OPEN_LOG);
+        renderOpeningStats();
+    }
+    function renderOpeningStats() {
+        const statsElement = findElement('[data-open-stats]', container);
+        findElement('[data-open-log]', container).innerHTML = openLogItems.join('');
+        if (!openedProductCount) {
+            statsElement.innerHTML = '';
+            return;
+        }
+        const spentFc = openedProductCount * product.priceInFc;
+        const actualEfficiency = spentFc ? openedTotalValue / spentFc : 0;
+        const efficiencyRatio = product.bpPerFc ? actualEfficiency / product.bpPerFc : 0;
+        statsElement.innerHTML = `
+            <div class="grid g-4 open-stat-grid">
+                <div class="tile"><div class="k">개봉</div><div class="v num">${formatNumber(openedProductCount)}<small>개</small></div></div>
+                <div class="tile"><div class="k">쓴 돈</div><div class="v num" style="font-size:18px">${formatNumber(spentFc * CASH_PER_FC)}<small>원</small></div></div>
+                <div class="tile"><div class="k">얻은 BP</div><div class="v num" style="font-size:18px">${formatBP(openedTotalValue)}</div></div>
+                <div class="tile"><div class="k">기댓값 대비</div><div class="v num ${efficiencyRatio >= 1 ? 'win' : 'lose'}">${Math.round(efficiencyRatio * 100)}<small>%</small></div></div>
+            </div>
+            <div class="best-pull">🏆 최고 결과 ${bestPull ? describePull(bestPull) + ` <span class="num">${formatBP(bestPull.value)}</span>` : '-'} · ${HIGH_GRADE_THRESHOLD}강+ ${openedHighGradeCount}장</div>`;
+    }
+
+    // ---------- 몬테카를로 ----------
+    async function runMonteCarlo() {
+        const purchaseCount = Number(findElement('[data-monte-count]', container).value) || 1;
+        const resultElement = findElement('[data-monte-result]', container);
+        resultElement.innerHTML = '<div class="skeleton" style="height:180px;margin-top:12px"></div>';
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        const totalValueList = new Float64Array(MONTE_CARLO_RUNS);
+        let runsWithHighGrade = 0;
+        for (let runIndex = 0; runIndex < MONTE_CARLO_RUNS; runIndex++) {
+            let runValue = 0;
+            let runHighGradeCount = 0;
+            for (let purchaseIndex = 0; purchaseIndex < purchaseCount; purchaseIndex++) {
+                const outcome = packSampler.openProduct(product.contents);
+                runValue += outcome.value;
+                runHighGradeCount += outcome.highGradeCount;
+            }
+            totalValueList[runIndex] = runValue;
+            if (runHighGradeCount > 0) runsWithHighGrade += 1;
+            // 오래 걸리면 화면이 멈추지 않게 잠깐 양보
+            if (runIndex % 2000 === 1999) await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        const sortedValues = [...totalValueList].sort((first, second) => first - second);
+        const pickPercentile = (percentile) => sortedValues[Math.min(sortedValues.length - 1, Math.floor(sortedValues.length * percentile))];
+        const expectedTotal = product.expectedValue * purchaseCount;
+        const sumOfAll = sortedValues.reduce((sum, value) => sum + value, 0);
+        const topOnePercentSum = sortedValues.slice(Math.floor(sortedValues.length * 0.99)).reduce((sum, value) => sum + value, 0);
+        const belowExpectedChance = sortedValues.filter((value) => value < expectedTotal).length / sortedValues.length;
+        const topShare = sumOfAll ? topOnePercentSum / sumOfAll : 0;
+
+        resultElement.innerHTML = `
+            <div class="grid g-3 cash-tiles">
+                <div class="tile"><div class="k">하위 10%</div><div class="v num" style="font-size:18px">${formatBP(pickPercentile(0.1))}</div></div>
+                <div class="tile"><div class="k">중간값 (보통 이 정도)</div><div class="v num" style="font-size:18px;color:var(--primary)">${formatBP(pickPercentile(0.5))}</div></div>
+                <div class="tile"><div class="k">상위 10%</div><div class="v num" style="font-size:18px">${formatBP(pickPercentile(0.9))}</div></div>
+            </div>
+            <ul class="insight-list">
+                <li>${formatNumber(product.priceInWon * purchaseCount)}원을 쓰면 <b>기댓값(${formatBP(expectedTotal)})보다 적게 받을 확률이 ${formatPercent(belowExpectedChance, 1)}</b>예요.</li>
+                <li>${HIGH_GRADE_THRESHOLD}강 이상을 한 장이라도 볼 확률은 <b>${formatPercent(runsWithHighGrade / MONTE_CARLO_RUNS, 1)}</b>.</li>
+                <li>전체 결과 BP의 <b>${formatPercent(topShare, 1)}</b>가 운 좋은 상위 1% 결과에서 나와요. ${
+                    topShare > 0.2 ? '대박 몇 번이 기댓값을 끌어올린 상품이라, 보통은 기댓값보다 덜 받아요.' : '결과가 비교적 고르게 나오는 상품이에요.'
+                }</li>
+            </ul>
+            <div class="chart-box" style="height:200px"><canvas data-monte-chart></canvas></div>
+            <div class="dim tiny">빨강: 기댓값보다 적음 · 노랑: 기댓값 구간 · 초록: 기댓값보다 많음 (가로축은 로그 구간)</div>`;
+        renderHistogram(findElement('[data-monte-chart]', resultElement), sortedValues, expectedTotal);
+    }
+
+    function renderHistogram(canvasElement, sortedValues, expectedTotal) {
+        if (!Chart) return;
+        const positiveValues = sortedValues.filter((value) => value > 0);
+        if (!positiveValues.length) return;
+        // 결과 폭이 넓어서 로그 구간으로 나눈다
+        const BIN_COUNT = 24;
+        const minimumLog = Math.log10(positiveValues[0]);
+        const maximumLog = Math.log10(positiveValues.at(-1)) + 1e-9;
+        const binWidth = (maximumLog - minimumLog) / BIN_COUNT || 1;
+        const binCounts = new Array(BIN_COUNT).fill(0);
+        for (const value of positiveValues) binCounts[Math.min(BIN_COUNT - 1, Math.floor((Math.log10(value) - minimumLog) / binWidth))] += 1;
+        const binStartValues = binCounts.map((_, binIndex) => Math.pow(10, minimumLog + binIndex * binWidth));
+        const expectedBinIndex = Math.floor((Math.log10(expectedTotal) - minimumLog) / binWidth);
+        monteChart?.destroy();
+        monteChart = new Chart(canvasElement, {
+            type: 'bar',
+            data: {
+                labels: binStartValues.map((value) => formatBP(value)),
+                datasets: [
+                    {
+                        data: binCounts,
+                        backgroundColor: binCounts.map((_, binIndex) => (binIndex === expectedBinIndex ? '#f2c14e' : binIndex < expectedBinIndex ? 'rgba(255,90,110,.55)' : 'rgba(25,230,140,.6)')),
+                        borderRadius: 3,
+                    },
+                ],
+            },
+            options: {
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { title: (items) => `${items[0].label} ~`, label: (item) => `${formatNumber(item.raw)}회 (${((item.raw / MONTE_CARLO_RUNS) * 100).toFixed(1)}%)` } },
+                },
+                scales: { x: { ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 6 } }, y: { ticks: { precision: 0 } } },
+            },
+        });
+    }
 }
 
-// ---------- 저장 상품 랭킹 ----------
-const getSavedProducts = () =>
-    localStore.get(PRODUCT_STORAGE_KEY, []).sort((firstProduct, secondProduct) => secondProduct.efficiencyPerThousand - firstProduct.efficiencyPerThousand);
-
-function renderProductRanking() {
-    const savedProducts = getSavedProducts();
-    const rankingElement = findElement('#product-ranking');
-    if (!savedProducts.length) {
-        rankingElement.innerHTML = '<div class="empty dim" style="padding:24px">상품을 계산한 뒤 "현재 상품 저장"을 누르면 효율 순위로 정렬돼요.</div>';
+// =========================================================
+// 판매 상품 효율 순위
+// =========================================================
+async function loadProductRanking() {
+    try {
+        productRanking = await requestApi('/api/cash/products');
+    } catch (error) {
+        findElement('#product-ranking').innerHTML = `<div class="empty dim">${escapeHtml(error.message)}</div>`;
         return;
     }
-    const bestEfficiency = savedProducts[0].efficiencyPerThousand;
-    rankingElement.innerHTML = `<div class="table-scroll"><table class="table">
-        <thead><tr><th>#</th><th>상품</th><th class="r">가격</th><th class="r">기댓값</th><th class="r">1,000원당 BP</th><th class="r">1위 대비</th><th></th></tr></thead>
-        <tbody>${savedProducts
-            .map(
-                (product, productIndex) => `<tr>
-                    <td class="num">${productIndex === 0 ? '👑' : productIndex + 1}</td>
-                    <td><b>${escapeHtml(product.name)}</b><br><small class="dim">${product.itemCount}개 구성 · ${new Date(product.savedAt).toLocaleDateString('ko-KR')}</small></td>
-                    <td class="r num">${formatNumber(product.price)}원</td>
-                    <td class="r num">${formatBP(product.expectedValue)}</td>
-                    <td class="r num" style="color:var(--gold);font-size:17px">${formatBP(product.efficiencyPerThousand)}</td>
-                    <td class="r num">${((product.efficiencyPerThousand / bestEfficiency) * 100).toFixed(0)}%</td>
-                    <td class="r"><button class="link-btn" data-load-product="${product.savedAt}">불러오기</button> <button class="link-btn dim" data-delete-product="${product.savedAt}">삭제</button></td>
-                </tr>`,
-            )
-            .join('')}</tbody></table></div>`;
+    const updatedAt = new Date(productRanking.updatedAt);
+    findElement('#cash-meta').innerHTML = `
+        <span class="chip">확률: <a href="https://iteminfo.nexon.com/probability/fco" target="_blank" rel="noopener">넥슨 확률형 아이템 공개 ↗</a></span>
+        <span class="chip">시세: 데이터센터 · ${updatedAt.getHours()}:${String(updatedAt.getMinutes()).padStart(2, '0')} 계산</span>
+        <span class="chip">1 FC = ${productRanking.cashPerFc}캐시(원)</span>`;
+    renderProductRanking();
+    const initialProduct = productRanking.products.find((product) => product.id === selectedProductId);
+    if (initialProduct) openProductDetail(initialProduct.id, { scroll: false });
 }
 
-findElement('#save-product').onclick = () => {
-    const packStatistics = calculatePackStatistics();
-    if (!packStatistics || !packState.price) return showToast('가격과 구성품을 먼저 입력해 주세요');
-    const savedProducts = localStore.get(PRODUCT_STORAGE_KEY, []);
-    savedProducts.push({
-        name: packState.name.trim() || `상품 ${savedProducts.length + 1}`,
-        price: packState.price,
-        expectedValue: packStatistics.expectedValue,
-        efficiencyPerThousand: packStatistics.efficiencyPerThousand,
-        itemCount: packState.items.length,
-        items: packState.items,
-        savedAt: Date.now(),
-    });
-    localStore.set(PRODUCT_STORAGE_KEY, savedProducts.slice(-30));
-    renderProductRanking();
-    renderAnalysis();
-    showToast('효율 순위에 저장했어요');
-};
+function renderProductRanking() {
+    const sortKey = findElement('#rank-sort').value;
+    const sortedProducts = [...productRanking.products].sort((first, second) =>
+        sortKey === 'priceInFc' ? first.priceInFc - second.priceInFc : second[sortKey] - first[sortKey],
+    );
+    const bestEfficiency = Math.max(...productRanking.products.map((product) => product.bpPerFc), 1);
+    const averageEfficiency = productRanking.products.reduce((sum, product) => sum + product.bpPerFc, 0) / productRanking.products.length;
+    findElement('#product-ranking').innerHTML =
+        `<div class="dim tiny" style="margin-bottom:8px">판매 중 ${productRanking.products.length}개 · 평균 ${formatNumber(Math.round(averageEfficiency))} BP/FC</div>` +
+        sortedProducts
+            .map(
+                (product, rankIndex) => `<button type="button" class="rank-row ${product.id === selectedProductId ? 'on' : ''}" data-product-id="${escapeHtml(product.id)}">
+                    <span class="rank-no num ${rankIndex < 3 ? 'top' : ''}">${rankIndex + 1}</span>
+                    <span class="rank-main">
+                        <b class="rank-name">${escapeHtml(product.name)}</b>
+                        <span class="rank-sub">${formatPrice(product)} · 기댓값 ${formatBP(product.expectedValue)}</span>
+                        <span class="eff-bar"><i style="width:${(product.bpPerFc / bestEfficiency) * 100}%"></i></span>
+                        <span class="rank-chips">
+                            <span class="chip ${product.highGradeChance >= 0.2 ? 'on' : ''}">${HIGH_GRADE_THRESHOLD}강+ ${formatPercent(product.highGradeChance, 1)}</span>
+                            <span class="chip">1억 BP당 ${formatNumber(Math.round(product.wonPerHundredMillionBp))}원</span>
+                            ${product.unknownItemNames.length ? '<span class="chip warn">이벤트 아이템 미반영</span>' : ''}
+                        </span>
+                    </span>
+                    <span class="rank-eff"><b class="num">${formatNumber(Math.round(product.bpPerFc))}</b><small>BP / 1FC</small></span>
+                </button>`,
+            )
+            .join('');
+}
+
+async function openProductDetail(productId, { scroll = true } = {}) {
+    selectedProductId = productId;
+    findElements('.rank-row').forEach((row) => row.classList.toggle('on', row.dataset.productId === productId));
+    history.replaceState(null, '', `/cash?product=${encodeURIComponent(productId)}`);
+    const detailContainer = findElement('#product-detail');
+    detailContainer.innerHTML = '<div class="card"><div class="skeleton" style="height:320px"></div></div>';
+    if (scroll && window.matchMedia('(max-width: 900px)').matches) detailContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    try {
+        const productDetail = await requestApi(`/api/cash/products/${encodeURIComponent(productId)}`);
+        if (selectedProductId === productId) renderProductDetail(detailContainer, productDetail);
+    } catch (error) {
+        detailContainer.innerHTML = `<div class="card empty dim">${escapeHtml(error.message)}</div>`;
+    }
+}
 
 findElement('#product-ranking').addEventListener('click', (event) => {
-    const loadButton = event.target.closest('[data-load-product]');
-    const deleteButton = event.target.closest('[data-delete-product]');
-    const savedProducts = localStore.get(PRODUCT_STORAGE_KEY, []);
-    if (loadButton) {
-        const savedProduct = savedProducts.find((product) => String(product.savedAt) === loadButton.dataset.loadProduct);
-        if (!savedProduct) return;
-        Object.assign(packState, { name: savedProduct.name, price: savedProduct.price, items: savedProduct.items || [] });
-        packNameInput.value = packState.name;
-        packPriceInput.value = packState.price.toLocaleString('ko-KR');
-        renderAll();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+    const productRow = event.target.closest('[data-product-id]');
+    if (productRow) openProductDetail(productRow.dataset.productId);
+});
+findElement('#rank-sort').addEventListener('change', () => productRanking && renderProductRanking());
+
+// =========================================================
+// 확률표 가져오기 (넥슨 페이지에서 복사한 표 붙여넣기)
+// =========================================================
+const RANK_ROW_PATTERN = /(개봉일.*?기준가\s*TOP\s*(\d+))/;
+const getImportedPacks = () => localStore.get(IMPORTED_PACKS_KEY, []);
+
+/** 넥슨 확률표 텍스트 → { rows, rankGroups, titleGuess } */
+function parseProbabilityText(rawText) {
+    const parsedRows = [];
+    const rankRowsByGroup = new Map();
+    let currentGroup = '';
+    let titleGuess = '';
+    for (const rawLine of rawText.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (!/%\s*$/.test(line)) {
+            // 표가 아닌 줄: 첫 줄을 제목 후보로 (안내문 / 머리글 제외)
+            if (!titleGuess && !line.startsWith('*') && !/^(아이템|등급)/.test(line)) titleGuess = line;
+            continue;
+        }
+        const tabCells = line.split('\t').map((cell) => cell.trim()).filter(Boolean);
+        let groupText = '';
+        let itemName = '';
+        let amountText = '1';
+        let percentText = '';
+        if (tabCells.length >= 3) {
+            percentText = tabCells.at(-1);
+            amountText = tabCells.at(-2);
+            itemName = tabCells.at(-3);
+            if (tabCells.length >= 4) groupText = tabCells.slice(0, -3).join(' ');
+        } else {
+            // 탭 없이 복사된 경우: "이름 개수 확률%"
+            const spacedMatch = line.match(/^(.*?)\s+(\d[\d,]*)\s+([\d.]+)\s*%$/);
+            if (!spacedMatch) continue;
+            [, itemName, amountText, percentText] = spacedMatch;
+            const rankInNameMatch = itemName.match(RANK_ROW_PATTERN);
+            if (rankInNameMatch && rankInNameMatch.index > 0) {
+                groupText = itemName.slice(0, rankInNameMatch.index).trim();
+                itemName = rankInNameMatch[1];
+            }
+        }
+        if (groupText) currentGroup = groupText;
+        const percentValue = Number(String(percentText).replace(/[^\d.]/g, ''));
+        const amountValue = Number(String(amountText).replace(/[^\d]/g, '')) || 1;
+        const rankMatch = itemName.match(RANK_ROW_PATTERN);
+        if (rankMatch) {
+            if (!rankRowsByGroup.has(currentGroup)) rankRowsByGroup.set(currentGroup, []);
+            rankRowsByGroup.get(currentGroup).push([Number(rankMatch[2]), percentValue]);
+        } else {
+            // BP 칸 "300,000,000" 은 숫자만 남긴다
+            const normalizedName = /^[\d,]+$/.test(itemName) ? itemName.replace(/,/g, '') : itemName;
+            parsedRows.push([normalizedName, amountValue, percentValue]);
+        }
     }
+    const rankGroups = [...rankRowsByGroup.entries()].map(([seasonText, rankRows]) => {
+        const runList = [];
+        for (const [, percentValue] of rankRows.sort((first, second) => first[0] - second[0])) {
+            const lastRun = runList.at(-1);
+            if (lastRun && lastRun[0] === percentValue) lastRun[1] += 1;
+            else runList.push([percentValue, 1]);
+        }
+        return { seasons: seasonText, runs: runList, slotCount: rankRows.length };
+    });
+    return { rows: parsedRows, rankGroups, titleGuess };
+}
+
+let pendingImport = null;
+function updateImportPreview() {
+    const rawText = findElement('#import-text').value;
+    const nameInput = findElement('#import-name');
+    const previewElement = findElement('#import-preview');
+    const saveButton = findElement('#import-save');
+    if (!rawText.trim()) {
+        previewElement.innerHTML = '';
+        saveButton.disabled = true;
+        pendingImport = null;
+        return;
+    }
+    const parsedTable = parseProbabilityText(rawText);
+    if (!nameInput.value.trim() && parsedTable.titleGuess) nameInput.value = parsedTable.titleGuess.slice(0, 120);
+    const packName = nameInput.value.trim();
+    const rankSlotCount = parsedTable.rankGroups.reduce((sum, group) => sum + group.slotCount, 0);
+    const totalPercent =
+        parsedTable.rows.reduce((sum, row) => sum + row[2], 0) +
+        parsedTable.rankGroups.reduce((sum, group) => sum + group.runs.reduce((groupSum, [percentValue, repeatCount]) => groupSum + percentValue * repeatCount, 0), 0);
+    const hasRankRule = /\(\d+(?:~\d+)?강/.test(packName);
+    const warningList = [];
+    if (!parsedTable.rows.length && !rankSlotCount) warningList.push('확률(%)로 끝나는 줄을 찾지 못했어요.');
+    if (rankSlotCount && !hasRankRule) warningList.push('"기준가 TOP" 팩은 이름에 (8~9강, 115+) 같은 조건이 있어야 해요.');
+    if (rankSlotCount && parsedTable.rankGroups.some((group) => !group.seasons)) warningList.push('시즌(등급 열)을 찾지 못했어요. 표의 첫 줄까지 함께 복사해 주세요.');
+    if (!packName) warningList.push('팩 이름을 넣어 주세요.');
+    previewElement.innerHTML = `
+        <div class="tile" style="margin-top:10px">
+            <div class="k">읽은 내용</div>
+            <div class="tiny">일반 칸 ${parsedTable.rows.length}개 · 선수 순위 칸 ${formatNumber(rankSlotCount)}개 · 확률 합 ${totalPercent.toFixed(2)}% (${totalPercent > 100.5 ? '모두 지급' : '하나 뽑기'})</div>
+            ${parsedTable.rankGroups.map((group) => `<div class="tiny dim">시즌: ${escapeHtml(group.seasons || '알 수 없음')}</div>`).join('')}
+            ${parsedTable.rows
+                .slice(0, 6)
+                .map((row) => `<div class="tiny">· ${escapeHtml(row[0])} ×${row[1]} — ${row[2]}%</div>`)
+                .join('')}
+            ${warningList.map((warning) => `<div class="tiny lose">⚠️ ${escapeHtml(warning)}</div>`).join('')}
+        </div>`;
+    const canSave = Boolean(packName) && (parsedTable.rows.length > 0 || rankSlotCount > 0) && !(rankSlotCount && (!hasRankRule || parsedTable.rankGroups.some((group) => !group.seasons)));
+    saveButton.disabled = !canSave;
+    pendingImport = canSave ? { name: packName, rows: parsedTable.rows, rankGroups: parsedTable.rankGroups.map(({ seasons, runs }) => ({ seasons, runs })) } : null;
+}
+
+findElement('#import-text').addEventListener('input', updateImportPreview);
+findElement('#import-name').addEventListener('input', updateImportPreview);
+findElement('#import-save').addEventListener('click', () => {
+    if (!pendingImport) return;
+    const importedPacks = getImportedPacks().filter((pack) => pack.name !== pendingImport.name);
+    importedPacks.unshift({ ...pendingImport, savedAt: Date.now() });
+    localStore.set(IMPORTED_PACKS_KEY, importedPacks.slice(0, 30));
+    findElement('#import-text').value = '';
+    findElement('#import-name').value = '';
+    updateImportPreview();
+    renderImportedPacks();
+    refreshPackNameOptions();
+    showToast('팩을 저장했어요. 내 상품 계산에서 쓸 수 있어요.');
+});
+
+function renderImportedPacks() {
+    const importedPacks = getImportedPacks();
+    findElement('#imported-count').textContent = importedPacks.length ? `${importedPacks.length}개` : '';
+    findElement('#imported-list').innerHTML = importedPacks.length
+        ? importedPacks
+              .map(
+                  (pack, packIndex) => `<div class="imported-row">
+                    <div style="flex:1;min-width:0"><b>${escapeHtml(pack.name)}</b>
+                        <div class="dim tiny">일반 ${pack.rows.length}칸 · 선수 순위 ${formatNumber(pack.rankGroups.reduce((sum, group) => sum + group.runs.reduce((groupSum, run) => groupSum + run[1], 0), 0))}칸</div></div>
+                    <button class="btn sm ghost" data-use-imported="${packIndex}">구성에 추가</button>
+                    <button class="btn sm ghost" data-delete-imported="${packIndex}" aria-label="삭제">✕</button>
+                </div>`,
+              )
+              .join('')
+        : '<div class="empty dim">아직 가져온 팩이 없어요.</div>';
+}
+
+findElement('#imported-list').addEventListener('click', (event) => {
+    const importedPacks = getImportedPacks();
+    const deleteButton = event.target.closest('[data-delete-imported]');
     if (deleteButton) {
-        localStore.set(
-            PRODUCT_STORAGE_KEY,
-            savedProducts.filter((product) => String(product.savedAt) !== deleteButton.dataset.deleteProduct),
-        );
-        renderProductRanking();
-        renderAnalysis();
+        importedPacks.splice(Number(deleteButton.dataset.deleteImported), 1);
+        localStore.set(IMPORTED_PACKS_KEY, importedPacks);
+        renderImportedPacks();
+        refreshPackNameOptions();
+        return;
+    }
+    const useButton = event.target.closest('[data-use-imported]');
+    if (useButton) {
+        addCustomContent(importedPacks[Number(useButton.dataset.useImported)].name, 1);
+        findElement('[data-cash-tab="custom"]').click();
     }
 });
 
-renderAll();
-renderOpening();
-renderProductRanking();
+// =========================================================
+// 내 상품 계산
+// =========================================================
+let seedPackNames = [];
+const customDraft = localStore.get(CUSTOM_PRODUCT_KEY, {});
+const customContents = Array.isArray(customDraft.contents) ? customDraft.contents : [];
+
+async function refreshPackNameOptions() {
+    if (!seedPackNames.length) {
+        try {
+            seedPackNames = (await requestApi('/api/cash/packs')).map((pack) => pack.name);
+        } catch {
+            seedPackNames = [];
+        }
+    }
+    const allPackNames = [...getImportedPacks().map((pack) => pack.name), ...seedPackNames];
+    findElement('#pack-name-list').innerHTML = [...new Set(allPackNames)].map((packName) => `<option value="${escapeHtml(packName)}">`).join('');
+}
+
+function saveCustomDraft() {
+    localStore.set(CUSTOM_PRODUCT_KEY, { name: findElement('#custom-name').value, price: findElement('#custom-price').value, contents: customContents });
+}
+
+function addCustomContent(packName, count) {
+    const trimmedName = String(packName || '').trim();
+    if (!trimmedName) return;
+    const existingContent = customContents.find((content) => content[0] === trimmedName);
+    if (existingContent) existingContent[1] += count;
+    else customContents.push([trimmedName, count]);
+    renderCustomContents();
+    saveCustomDraft();
+}
+
+function renderCustomContents() {
+    findElement('#custom-contents').innerHTML = customContents.length
+        ? customContents
+              .map(
+                  ([packName, count], contentIndex) => `<div class="imported-row">
+                    <span class="ellipsis" style="flex:1;min-width:0">${escapeHtml(packName)}</span>
+                    <input class="cell-input sm" type="number" min="1" max="999" value="${count}" data-content-count="${contentIndex}" aria-label="개수">
+                    <button class="btn sm ghost" data-remove-content="${contentIndex}" aria-label="빼기">✕</button>
+                </div>`,
+              )
+              .join('')
+        : '<div class="empty dim" style="padding:16px">구성품을 추가해 주세요.</div>';
+}
+
+findElement('#custom-add').addEventListener('click', () => {
+    addCustomContent(findElement('#custom-pack-name').value, Math.max(1, Number(findElement('#custom-pack-count').value) || 1));
+    findElement('#custom-pack-name').value = '';
+});
+findElement('#custom-contents').addEventListener('click', (event) => {
+    const removeButton = event.target.closest('[data-remove-content]');
+    if (!removeButton) return;
+    customContents.splice(Number(removeButton.dataset.removeContent), 1);
+    renderCustomContents();
+    saveCustomDraft();
+});
+findElement('#custom-contents').addEventListener('change', (event) => {
+    const countInput = event.target.closest('[data-content-count]');
+    if (!countInput) return;
+    customContents[Number(countInput.dataset.contentCount)][1] = Math.max(1, Number(countInput.value) || 1);
+    saveCustomDraft();
+});
+['#custom-name', '#custom-price'].forEach((selector) => findElement(selector).addEventListener('input', saveCustomDraft));
+
+findElement('#custom-evaluate').addEventListener('click', async () => {
+    const priceValue = Number(findElement('#custom-price').value.replace(/[^\d]/g, ''));
+    if (!priceValue) return showToast('가격(FC)을 입력해 주세요.');
+    if (!customContents.length) return showToast('구성품을 1개 이상 넣어 주세요.');
+    const detailContainer = findElement('#custom-detail');
+    detailContainer.innerHTML = '<div class="card"><div class="skeleton" style="height:320px"></div><p class="dim tiny" style="margin:8px 0 0">처음 보는 시즌이 있으면 시세를 모으느라 시간이 조금 걸려요.</p></div>';
+    try {
+        const evaluation = await requestApi('/api/cash/evaluate', {
+            method: 'POST',
+            body: { name: findElement('#custom-name').value || '내 상품', price: priceValue, contents: customContents, customPacks: getImportedPacks() },
+        });
+        renderProductDetail(detailContainer, evaluation);
+    } catch (error) {
+        detailContainer.innerHTML = `<div class="card empty dim">${escapeHtml(error.message)}</div>`;
+    }
+});
+
+// ---------- 시작 ----------
+findElement('#custom-name').value = customDraft.name || '';
+findElement('#custom-price').value = customDraft.price || '';
+renderCustomContents();
+renderImportedPacks();
+refreshPackNameOptions();
+loadProductRanking();

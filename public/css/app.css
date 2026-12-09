@@ -436,13 +436,21 @@ label.field { display: grid; gap: 6px; font-size: 13px; color: var(--muted); fon
 /* =========================================================
    v2.1 — 13강 · 선수 검색/상세 · 모바일 탭바
    ========================================================= */
-/* 11~13강: 레드 플래티넘 톤 */
+/* 강화 등급 색 — 넥슨 공식 데이터센터(en_level) 색상 기준
+   1강 일반 · 2~4 브론즈 · 5~7 실버 · 8~10 골드 · 11~13 플래티넘(홀로그램 백금) */
+.grade-1, .steps button.grade-1 { background: linear-gradient(140deg, #51545a, #42464d); color: #c5c8c9; border: 1.5px solid #393a3c; border-top-color: #62676d; border-left-color: #62676d; }
+.grade-2, .grade-3, .grade-4,
+.steps button.grade-2, .steps button.grade-3, .steps button.grade-4 { background: linear-gradient(140deg, #de946b, #ad5f42); color: #7e3f27; border: 1.5px solid #864229; border-top-color: #e4b7a2; border-left-color: #e4b7a2; }
+.grade-5, .grade-6, .grade-7,
+.steps button.grade-5, .steps button.grade-6, .steps button.grade-7 { background: linear-gradient(140deg, #d8d9dc, #b8bdca); color: #4e545e; border: 1.5px solid #a5a8ae; border-top-color: #d8dadc; border-left-color: #d8dadc; }
+.grade-8, .grade-9, .grade-10,
+.steps button.grade-8, .steps button.grade-9, .steps button.grade-10 { background: linear-gradient(140deg, #f9dd62, #dca908); color: #695100; border: 1.5px solid #cda000; border-top-color: #e9d36c; border-left-color: #e9d36c; box-shadow: none; }
 .grade-11, .grade-12, .grade-13,
 .steps button.grade-11, .steps button.grade-12, .steps button.grade-13 {
-  background: linear-gradient(135deg, #ff7a8a, #b0123f 55%, #5b0a2e); color: #fff; border-color: transparent;
-  box-shadow: 0 0 12px rgba(255, 70, 110, .45);
+  background: linear-gradient(125deg, #fbeaff 0%, #e6f3ff 22%, #9fd3ff 42%, #c9b8ff 58%, #ffe7a6 76%, #ffc4e4 100%);
+  color: #2d2b43; border: 1.5px solid #5274c0; border-top-color: #bdc5e5; border-left-color: #607dc4;
+  box-shadow: 0 0 10px rgba(140, 170, 255, .45);
 }
-.grade-13 { background: linear-gradient(135deg, #ffd6f0, #ff4fa3 35%, #7b2cff); }
 .steps { grid-template-columns: repeat(13, 1fr); }
 
 .tiny { font-size: 12px; line-height: 1.6; }
@@ -677,7 +685,7 @@ label.field { display: grid; gap: 6px; font-size: 13px; color: var(--muted); fon
   .stat-line { grid-template-columns: 84px 1fr 34px; }
   .club-item { grid-template-columns: 92px 1fr auto; font-size: 13px; }
 }
-.fc-card[data-tier='red'] { border-color: #ff4f7b; box-shadow: 0 0 38px rgba(255, 70, 120, .45); }
+.fc-card[data-tier='platinum'] { border-color: #8fa8ff; box-shadow: 0 0 38px rgba(150, 175, 255, .5), inset 0 0 40px rgba(255, 210, 240, .18); }
 .gauge { gap: 3px; }
 .price-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 4px; }
 .price-strip > span { display: flex; align-items: center; gap: 5px; padding: 4px 6px; border-radius: 7px; background: var(--bg-2); font-size: 13px; }
@@ -863,3 +871,115 @@ label.field { display: grid; gap: 6px; font-size: 13px; color: var(--muted); fon
   .cmp-row .lbl { font-size: 12px; }
 }
 .vs-head.keep { grid-template-columns: 1fr 1fr !important; }
+
+/* =========================================================
+   v2.2 — select 디자인 · 현질 효율(공식 확률표) 화면
+   ========================================================= */
+/* select: 기본 화살표 대신 커스텀 셰브론 + 다크 드롭다운 */
+.select {
+  -webkit-appearance: none; appearance: none; color-scheme: dark; cursor: pointer;
+  padding-right: 34px; color: var(--text); font-weight: 600;
+  background-color: var(--bg-2);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238d9bab' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, rgba(255,255,255,.025), rgba(255,255,255,0));
+  background-repeat: no-repeat, no-repeat;
+  background-position: right 12px center, 0 0;
+  background-size: 12px 12px, 100% 100%;
+  transition: border-color .15s, box-shadow .15s, background-color .15s;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.select:hover { border-color: #3a4b5d; background-color: var(--surface); }
+.select:focus, .select:focus-visible {
+  border-color: var(--primary); box-shadow: 0 0 0 3px rgba(25,230,140,.16);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2319e68c' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, rgba(25,230,140,.05), rgba(25,230,140,0));
+}
+.select:disabled { opacity: .5; cursor: not-allowed; }
+.select option, .select optgroup { background: var(--surface-2); color: var(--text); font-weight: 500; }
+.select option:checked { background: #1d3b2f; color: var(--primary); }
+.select.sm { padding-right: 30px; background-position: right 10px center, 0 0; background-size: 11px 11px, 100% 100%; }
+.input:hover { border-color: #3a4b5d; }
+.input:focus { box-shadow: 0 0 0 3px rgba(25,230,140,.16); }
+
+/* ---------- 현질 효율 v2 ---------- */
+.cash-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.cash-meta a { color: var(--primary); }
+#cash-tabs { margin-bottom: 16px; }
+.cash-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+.cash-detail { display: grid; gap: 16px; align-content: start; }
+.cash-rank-card .card-title .select { margin-left: auto; width: auto; }
+.rank-row {
+  width: 100%; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left;
+  padding: 12px; margin-bottom: 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-2); color: inherit; cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.rank-row:hover { border-color: var(--line-2); background: var(--surface-2); }
+.rank-row.on { border-color: rgba(242,193,78,.6); background: linear-gradient(120deg, rgba(242,193,78,.10), transparent 60%), var(--surface-2); }
+.rank-no { font-size: 20px; color: var(--dim); text-align: center; }
+.rank-no.top { color: var(--gold); }
+.rank-main { display: grid; gap: 4px; min-width: 0; }
+.rank-name { font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rank-sub { font-size: 12px; color: var(--muted); }
+.rank-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.rank-chips .chip { height: 22px; font-size: 11px; padding: 0 8px; }
+.chip.warn { color: #ffb648; border-color: rgba(255,182,72,.4); background: rgba(255,182,72,.08); }
+.eff-bar { height: 5px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.eff-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #b88a1c, var(--gold)); }
+.rank-eff { display: grid; justify-items: end; }
+.rank-eff b { font-size: 22px; color: var(--gold); line-height: 1; }
+.rank-eff small { font-size: 11px; color: var(--muted); }
+.cash-product-name { font-size: 18px; margin: 0 0 4px; line-height: 1.35; }
+.cash-tiles { gap: 8px; margin-top: 10px; }
+.cash-tiles .tile .v { font-size: 20px; }
+.notice.warn { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13px; background: rgba(255,182,72,.08); border: 1px solid rgba(255,182,72,.3); color: #ffd28a; }
+.content-list { display: grid; gap: 6px; }
+.content-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 70px 44px; gap: 10px; align-items: center; width: 100%; text-align: left;
+  padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-2); color: inherit; cursor: pointer; font-size: 13px;
+}
+.content-row:hover, .content-row.on { border-color: var(--line-2); background: var(--surface-2); }
+.content-row.on { box-shadow: inset 3px 0 0 var(--gold); }
+.content-row .num { font-size: 16px; color: var(--gold); }
+.content-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-bar { display: inline-block; height: 6px; width: 100%; border-radius: 99px; background: var(--line); overflow: hidden; vertical-align: middle; }
+.share-bar i { display: block; height: 100%; background: var(--primary); border-radius: inherit; }
+.share-bar.sm { width: 44px; height: 5px; }
+.pack-breakdown:not(:empty) { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line-2); display: grid; gap: 6px; }
+.breakdown-head { display: flex; align-items: center; gap: 8px; }
+.crumbs { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 13px; }
+.crumbs .link-btn:last-child { color: var(--text); }
+.ladder-note { font-size: 12px; color: var(--muted); padding: 6px 10px; border-radius: 8px; background: var(--bg-2); line-height: 1.5; }
+.entry-table { font-size: 13px; }
+.entry-table td { padding: 7px 8px; vertical-align: middle; }
+.entry-player { display: inline-flex; align-items: center; gap: 5px; color: var(--text); font-weight: 700; }
+.entry-player img { height: 16px; }
+.entry-player .grade { height: 18px; min-width: 22px; font-size: 12px; }
+.nowrap { white-space: nowrap; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.open-stat-grid { gap: 8px; margin-top: 12px; }
+.pull .grade { height: 18px; min-width: 22px; font-size: 12px; }
+.insight-list { margin: 12px 0 10px; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; line-height: 1.55; }
+.insight-list b { color: var(--text); }
+.import-steps { margin: 0 0 12px; padding-left: 18px; font-size: 13px; color: var(--muted); line-height: 1.7; }
+.import-steps a { color: var(--primary); }
+.imported-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.imported-row:last-child { border-bottom: 0; }
+.custom-contents { margin-top: 10px; }
+@media (max-width: 900px) {
+  .cash-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .rank-row { grid-template-columns: 22px minmax(0, 1fr); padding: 10px; }
+  .rank-no { font-size: 17px; }
+  .rank-eff { grid-column: 2; grid-row: 2; justify-items: start; grid-auto-flow: column; align-items: baseline; gap: 6px; }
+  .rank-eff b { font-size: 20px; }
+  .content-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .content-row .share-bar, .content-row > small { display: none; }
+  .cash-tiles.g-3 { grid-template-columns: repeat(3, 1fr); }
+  .cash-tiles .tile { padding: 10px; }
+  .cash-tiles .tile .v { font-size: 16px; }
+  .cash-tiles .tile .k { font-size: 11px; }
+  .entry-table th:nth-child(4), .entry-table td:nth-child(4) { display: none; }
+}

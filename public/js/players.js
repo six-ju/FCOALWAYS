@@ -49,6 +49,8 @@ const createEmptyFilters = () => ({
     confederation: '',
     nation: '',
     clubHistory: false,
+    teamColorCategory: '',
+    teamColor: '',
     skillMove: '0',
     reputation: '0',
     foot: '0',
@@ -122,7 +124,10 @@ const createSelectOptionsHtml = (optionList, selectedValue) =>
     optionList.map(([optionValue, optionLabel]) => `<option value="${optionValue}" ${String(optionValue) === String(selectedValue) ? 'selected' : ''}>${escapeHtml(optionLabel)}</option>`).join('');
 
 function renderFilterPanel() {
-    const { seasons, leagues, teams, confederations, nations } = filterOptions;
+    const { seasons, leagues, teams, confederations, nations, teamColors = [] } = filterOptions;
+    const teamColorOptions = teamColors
+        .filter((teamColor) => !activeFilters.teamColorCategory || teamColor.category === activeFilters.teamColorCategory)
+        .sort((first, second) => first.name.localeCompare(second.name, 'ko'));
     const teamOptions = teams.filter((team) => !activeFilters.league || String(team.leagueId) === String(activeFilters.league));
     const nationOptions = nations.filter((nation) => !activeFilters.confederation || String(nation.confederationId) === String(activeFilters.confederation));
 
@@ -175,6 +180,20 @@ function renderFilterPanel() {
             )}</select></label>
         </section>
         <section class="f-sec">
+            <div class="f-title">팀컬러 <span class="dim">${teamColorOptions.length}개</span></div>
+            <div class="f-grid-2">
+                <label class="field">종류<select class="select" data-filter="teamColorCategory">${createSelectOptionsHtml(
+                    [['', '전체 종류'], ['affiliation', '소속 팀컬러'], ['feature', '특성 팀컬러']],
+                    activeFilters.teamColorCategory,
+                )}</select></label>
+                <label class="field">팀컬러<select class="select" data-filter="teamColor" id="team-color-select"><option value="">팀컬러 전체</option>${createSelectOptionsHtml(
+                    teamColorOptions.map((teamColor) => [teamColor.id, teamColor.name]),
+                    activeFilters.teamColor,
+                )}</select></label>
+            </div>
+            <input class="input sm" id="team-color-search" placeholder="팀컬러 이름 검색 (예: 리버풀, 2002, KOREAN)" style="margin-top:8px">
+        </section>
+        <section class="f-sec">
             <label class="toggle-row"><span>클럽 경력 포함<small class="dim">팀 필터에 과거 소속 클럽도 포함</small></span>
                 <input type="checkbox" class="switch" data-filter="clubHistory" ${activeFilters.clubHistory ? 'checked' : ''}></label>
         </section>
@@ -222,6 +241,8 @@ function renderActiveFilterChips() {
     if (activeFilters.team) chipList.push(['team', findName(filterOptions.teams, activeFilters.team)]);
     if (activeFilters.confederation) chipList.push(['confederation', findName(filterOptions.confederations, activeFilters.confederation)]);
     if (activeFilters.nation) chipList.push(['nation', findName(filterOptions.nations, activeFilters.nation)]);
+    if (activeFilters.teamColorCategory) chipList.push(['teamColorCategory', activeFilters.teamColorCategory === 'feature' ? '특성 팀컬러' : '소속 팀컬러']);
+    if (activeFilters.teamColor) chipList.push(['teamColor', '팀컬러 ' + findName(filterOptions.teamColors || [], activeFilters.teamColor)]);
     if (activeFilters.clubHistory) chipList.push(['clubHistory', '클럽 경력 포함']);
     for (const [filterKey, label, , , unitText] of RANGE_FILTERS) {
         const minValue = activeFilters[filterKey + 'Min'];
@@ -247,6 +268,7 @@ function removeFilter(filterKey) {
     }
     if (filterKey === 'league') activeFilters.team = '';
     if (filterKey === 'confederation') activeFilters.nation = '';
+    if (filterKey === 'teamColorCategory') activeFilters.teamColor = '';
     renderFilterPanel();
     searchPlayers();
 }
@@ -303,6 +325,22 @@ filterBody.addEventListener('input', (event) => {
         findElements('.season-pick', filterBody).forEach((button) => button.classList.toggle('hide', Boolean(keyword) && !button.dataset.seasonName.includes(keyword)));
         return;
     }
+    if (event.target.id === 'team-color-search') {
+        // 팀컬러는 800개가 넘어서 이름으로 좁힌 뒤 고르게 한다
+        const keyword = event.target.value.trim().toLowerCase();
+        const teamColorSelect = findElement('#team-color-select', filterBody);
+        const matchedOptions = [...teamColorSelect.options].filter((option, optionIndex) => {
+            const isMatched = optionIndex === 0 || !keyword || option.textContent.toLowerCase().includes(keyword);
+            option.hidden = !isMatched;
+            return isMatched && optionIndex > 0;
+        });
+        if (keyword && matchedOptions.length === 1) {
+            teamColorSelect.value = matchedOptions[0].value;
+            activeFilters.teamColor = matchedOptions[0].value;
+            updateFilterCount();
+        }
+        return;
+    }
     const filterKey = event.target.dataset.filter;
     if (!filterKey || event.target.tagName === 'SELECT') return;
     activeFilters[filterKey] = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
@@ -319,6 +357,9 @@ filterBody.addEventListener('change', (event) => {
         renderFilterPanel();
     } else if (filterKey === 'confederation') {
         activeFilters.nation = '';
+        renderFilterPanel();
+    } else if (filterKey === 'teamColorCategory') {
+        activeFilters.teamColor = '';
         renderFilterPanel();
     } else {
         updateFilterCount();
@@ -356,7 +397,7 @@ function buildSearchQueryText() {
     if (searchForm.sort.value && searchForm.sort.value !== 'value') urlParams.set('sort', searchForm.sort.value);
     if (activeFilters.seasons.size) urlParams.set('seasons', [...activeFilters.seasons].join(','));
     if (activeFilters.positions.size) urlParams.set('positions', [...activeFilters.positions].flatMap((code) => POSITION_IDS_BY_CODE[code] || []).join(','));
-    for (const filterKey of ['league', 'team', 'confederation', 'nation', 'skillMove', 'reputation', 'foot', 'weakFoot']) {
+    for (const filterKey of ['league', 'team', 'confederation', 'nation', 'teamColorCategory', 'teamColor', 'skillMove', 'reputation', 'foot', 'weakFoot']) {
         if (activeFilters[filterKey] && activeFilters[filterKey] !== '0') urlParams.set(filterKey, activeFilters[filterKey]);
     }
     if (activeFilters.clubHistory) urlParams.set('clubHistory', '1');

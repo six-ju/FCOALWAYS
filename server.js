@@ -5,6 +5,7 @@ const express = require('express');
 const { Server } = require('socket.io');
 const nexon = require('./lib/nexon');
 const datacenter = require('./lib/datacenter');
+const packs = require('./lib/packs');
 const community = require('./lib/community');
 
 const app = express();
@@ -14,7 +15,9 @@ const PORT = process.env.PORT || 3000;
 
 app.disable('x-powered-by');
 app.set('trust proxy', 'loopback');
-app.use(express.json({ limit: '32kb' }));
+// 확률표 가져오기 요청만 큰 본문을 허용하고, 나머지는 32kb 로 제한
+const defaultJsonParser = express.json({ limit: '32kb' });
+app.use((req, res, next) => (req.path === '/api/cash/evaluate' ? next() : defaultJsonParser(req, res, next)));
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
 // 비동기 API 핸들러를 감싸 JSON 응답과 에러 처리를 공통화
@@ -120,6 +123,12 @@ app.get('/api/datacenter/players', handleApi((req) => datacenter.searchDatacente
 app.get('/api/datacenter/players/:spid', handleApi((req) => datacenter.getDatacenterPlayerDetail(parseSpid(req.params.spid), req.query.grade)));
 app.get('/api/datacenter/players/:spid/price', handleApi((req) => datacenter.getDatacenterPriceHistory(parseSpid(req.params.spid), req.query.grade)));
 
+// ---------- 현질 효율 (넥슨 확률 공개 + 데이터센터 시세) ----------
+app.get('/api/cash/products', handleApi(() => packs.getProductRanking()));
+app.get('/api/cash/products/:productId', handleApi((req) => packs.getProductDetail(String(req.params.productId).slice(0, 40))));
+app.get('/api/cash/packs', handleApi(() => packs.listPackNames()));
+app.post('/api/cash/evaluate', express.json({ limit: '256kb' }), handleApi((req) => packs.evaluateCustomProduct(req.body || {})));
+
 // ---------- 커뮤니티 ----------
 const getClientKey = (req) => req.ip || req.socket.remoteAddress || 'unknown';
 app.get('/api/community/posts', handleApi((req) => community.listPosts(req.query)));
@@ -164,6 +173,8 @@ io.on('connection', (socket) => {
 });
 
 server.listen(PORT, () => {
+    // 현질 효율은 계산이 무거워서 서버가 뜨자마자 미리 돌려 둔다
+    setTimeout(packs.warmUpProductRanking, 3000);
     const modeLabel = nexon.isDemoMode() ? '데모 모드: NEXON_API_KEY 미설정' : '실데이터 모드';
     console.log(`FCOALWAYS v2 → http://localhost:${PORT}  (${modeLabel})`);
     // 선수 메타 미리 로딩
