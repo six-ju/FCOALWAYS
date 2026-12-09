@@ -18,7 +18,7 @@
 <div class="page-head">
   <div class="eyebrow">SQUAD BUILDER</div>
   <h1>스쿼드 메이커</h1>
-  <p>포지션을 눌러 선수를 배치하세요. 저장은 브라우저에, 공유는 링크 하나로.</p>
+  <p>포지션을 눌러 선수를 배치하세요. 팀컬러(소속·관계·강화) 케미는 넣는 순간 자동으로 계산돼요.</p>
 </div>
 <div class="squad-layout">
   <div>
@@ -42,6 +42,13 @@
         <div class="tile" style="grid-column:1/-1"><div class="k">스쿼드 가치 (현재 시세)</div><div class="v num" id="sum-value" style="color:var(--gold)">0</div></div>
       </div>
       <div style="margin-top:14px"><div class="muted" style="font-size:13px;font-weight:600;margin-bottom:8px">시즌 구성 TOP 3</div><div id="sum-seasons" class="grid" style="gap:6px"><span class="dim" style="font-size:13px">선수를 배치해 보세요</span></div></div>
+    </div>
+    <div class="card chem-card">
+      <div class="card-title">팀컬러 케미 <small id="chem-status">선수를 넣으면 자동으로 계산해요</small></div>
+      <div class="chem-total" id="chem-total"></div>
+      <div id="chem-active" class="chem-list"></div>
+      <div id="chem-near"></div>
+      <p class="dim tiny chem-note">공식 데이터센터 기준 · 선발 11명 · 선수마다 강화/소속/관계 팀컬러 중 종류별로 가장 큰 1개 적용 (데이터센터 능력치 화면과 같은 방식). 모든 선수에게 붙는 '단일팀'은 인원만으로 판정할 수 없어 제외했어요.</p>
     </div>
     <div class="card grid" style="gap:8px">
       <button class="btn primary" id="sq-save">💾 저장하기</button>

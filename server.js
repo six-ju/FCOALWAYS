@@ -6,6 +6,7 @@ const { Server } = require('socket.io');
 const nexon = require('./lib/nexon');
 const datacenter = require('./lib/datacenter');
 const packs = require('./lib/packs');
+const teamColor = require('./lib/teamcolor');
 const community = require('./lib/community');
 
 const app = express();
@@ -122,6 +123,20 @@ app.get('/api/datacenter/options', handleApi(() => datacenter.getDatacenterFilte
 app.get('/api/datacenter/players', handleApi((req) => datacenter.searchDatacenterPlayers(req.query)));
 app.get('/api/datacenter/players/:spid', handleApi((req) => datacenter.getDatacenterPlayerDetail(parseSpid(req.params.spid), req.query.grade)));
 app.get('/api/datacenter/players/:spid/price', handleApi((req) => datacenter.getDatacenterPriceHistory(parseSpid(req.params.spid), req.query.grade)));
+
+// ---------- 스쿼드 팀컬러(케미) ----------
+// players=spid:grade,spid:grade,... (빈 자리는 0) — 포메이션 슬롯 순서 그대로
+app.get('/api/squad/chemistry', handleApi((req) => {
+    const slotList = String(req.query.players || '')
+        .split(',')
+        .slice(0, 11)
+        .map((slotText) => {
+            const [spidText, gradeText] = slotText.split(':');
+            const spid = Number(spidText);
+            return Number.isInteger(spid) && spid > 0 && spid < 1e10 ? { spid, grade: Number(gradeText) || 1 } : null;
+        });
+    return teamColor.calculateSquadChemistry(slotList);
+}));
 
 // ---------- 현질 효율 (넥슨 확률 공개 + 데이터센터 시세) ----------
 app.get('/api/cash/products', handleApi(() => packs.getProductRanking()));

@@ -41,7 +41,7 @@ npm start              # http://localhost:3000
 | `/player?spid=&grade=` | 선수 상세: 강화 단계 전환(1~13), 34개 세부 능력치(그룹별), 요약 레이더, 특성, 클럽 경력, 강화 단계별 시세표(직전 대비 배수·OVR +1당 비용·1강 환산), 시세 추이 그래프 |
 | `/upgrade` | 13강 공식 확률 강화 시뮬레이터(부스트 게이지 10% 단위) + 선수 선택 시 단계별 실시세 자동 입력 + 1만 회 효율 계산기 |
 | `/cash` | 현질 효율: **넥슨 공식 확률표 × 데이터센터 실시간 시세**로 판매 상품별 1FC당 BP·기댓값·11강+ 확률·1억 BP당 원화 순위, 상품 상세(구성품 기댓값 → 팩 → 기준가 TOP k 선수까지 드릴다운), 직접 까보기, 1만 회 시뮬레이션(중간값·하위/상위 10%·상위 1% 쏠림), 내 상품 계산, 넥슨 확률표 붙여넣기 가져오기 |
-| `/squad` | 포메이션 9종, 13강, 스쿼드 가치(실시세 합), 로컬 저장, URL 공유 |
+| `/squad` | 포메이션 9종, 13강, 스쿼드 가치(실시세 합), **팀컬러 케미 자동 인식**(소속·관계·강화 팀컬러 단계·효과, 선수별 +N, "N명 더 넣으면" 힌트), 로컬 저장, URL 공유 |
 | `/compare?a=&b=` | 두 구단주 6지표 레이더 비교 |
 | `/community` | 게시판 6종 + 인기글, 글·댓글(닉네임+비밀번호, scrypt 해시), 좋아요, 검색·정렬·페이지 |
 
@@ -55,6 +55,7 @@ lib/demo.js        API 키 없을 때 샘플 데이터
 lib/datacenter.js  FC온라인 공식 데이터센터 파싱 (선수 능력치·특성·1~13강 시세·시세 추이·필터 목록)
 lib/packs.js       현질 효율 엔진 (공식 확률표 칸마다 실시간 시세 매칭, 중첩 팩 재귀 평가, 11강 확률)
 lib/seed/fco-packs.json  넥슨 확률 공개 페이지에서 정리한 판매 상품·팩 확률표 (운영자가 갱신)
+lib/teamcolor.js   스쿼드 팀컬러 케미 (데이터센터 선수별 팀컬러 목록 + 팀컬러 단계별 조건·효과)
 lib/community.js   커뮤니티 저장소 (data/community.json, 작성 쿨다운, 비밀번호 해시)
 public/            정적 프론트엔드 (빌드 없음, ES Module + Chart.js CDN)
 docs/PLANNING.md   리뉴얼 기획서
@@ -65,6 +66,8 @@ docs/PLANNING.md   리뉴얼 기획서
 `GET /api/status` · `/api/meta/{seasons,divisions,matchtypes,positions}` · `/api/players?q=&season=&limit=` · `/api/players/by-spid?ids=` · `/api/players/random` · `/api/user?nickname=` · `/api/user/:ouid/matches?type=&offset=&limit=` · `/api/user/:ouid/trades?type=buy|sell`
 
 데이터센터: `/api/datacenter/options` · `/api/datacenter/players?name=&grade=&seasons=&positions=&league=&team=&nation=&ovrMin=…&sort=` · `/api/datacenter/players/:spid?grade=` · `/api/datacenter/players/:spid/price?grade=`
+
+스쿼드: `GET /api/squad/chemistry?players=spid:grade,…` (포메이션 슬롯 순서, 빈 자리 0)
 
 현질 효율: `GET /api/cash/products` · `GET /api/cash/products/:id` · `GET /api/cash/packs` · `POST /api/cash/evaluate` (가격 + 구성품 + 가져온 확률표)
 

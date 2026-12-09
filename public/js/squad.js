@@ -104,6 +104,7 @@ function renderPitch() {
             slotElement.innerHTML = `
                 <div class="face">${createPlayerImageTag(playerInfo, { className: '' })}</div>
                 <span class="grade grade-${slot.grade}">${slot.grade}</span>
+                <span class="chem-badge" data-chem-badge hidden></span>
                 <div class="lbl">${season ? `<img src="${season.seasonImg}" alt="">` : ''}${escapeHtml(playerInfo.name)}</div>
                 <span class="pos">${positionName}</span>`;
         } else {
@@ -111,6 +112,7 @@ function renderPitch() {
         }
         pitchElement.append(slotElement);
     });
+    if (latestChemistry) renderChemistry(latestChemistry);
     renderSquadSummary();
 }
 
@@ -151,6 +153,7 @@ async function renderSquadValue() {
 function renderSquadSummary() {
     const filledSlots = currentSquad.slots.filter(Boolean);
     renderSquadValue();
+    scheduleChemistryUpdate();
     findElement('#sum-count').innerHTML = `${filledSlots.length}<small>/${SLOT_COUNT}</small>`;
     findElement('#sum-grade').textContent = filledSlots.reduce((gradeSum, slot) => gradeSum + slot.grade, 0);
 
@@ -172,6 +175,113 @@ function renderSquadSummary() {
               .join('')
         : '<span class="dim" style="font-size:13px">선수를 배치해 보세요</span>';
 }
+
+// ---------- 팀컬러 케미 (공식 데이터센터 팀컬러 자동 인식) ----------
+const CHEMISTRY_DEBOUNCE_MS = 250;
+const CATEGORY_LABEL = { enhance: '강화', affiliation: '소속', relation: '관계' };
+let chemistryTimer = 0;
+let latestChemistryRequestId = 0;
+let latestChemistry = null;
+
+function scheduleChemistryUpdate() {
+    clearTimeout(chemistryTimer);
+    chemistryTimer = setTimeout(updateChemistry, CHEMISTRY_DEBOUNCE_MS);
+}
+
+const describeEffects = (effects) => effects.map((effect) => `${escapeHtml(effect.stat)} +${effect.value}`).join(' · ');
+
+async function updateChemistry() {
+    const statusElement = findElement('#chem-status');
+    const filledCount = currentSquad.slots.filter(Boolean).length;
+    if (!filledCount) {
+        latestChemistry = null;
+        statusElement.textContent = '선수를 넣으면 자동으로 계산해요';
+        findElement('#chem-total').innerHTML = '';
+        findElement('#chem-active').innerHTML = '';
+        findElement('#chem-near').innerHTML = '';
+        return;
+    }
+    const chemistryRequestId = ++latestChemistryRequestId;
+    statusElement.textContent = '팀컬러 확인 중…';
+    const playersParam = currentSquad.slots.map((slot) => (slot ? `${slot.spid}:${slot.grade}` : '0')).join(',');
+    try {
+        const chemistry = await requestApi(`/api/squad/chemistry?players=${playersParam}`);
+        if (chemistryRequestId !== latestChemistryRequestId) return;
+        latestChemistry = chemistry;
+        renderChemistry(chemistry);
+    } catch (error) {
+        if (chemistryRequestId === latestChemistryRequestId) statusElement.textContent = error.message;
+    }
+}
+
+function renderChemistry(chemistry) {
+    const formationPositions = FORMATIONS[currentSquad.formation];
+    const bonusBySlot = new Map(chemistry.playerBonuses.map((bonus) => [bonus.slotIndex, bonus]));
+    // 피치 위 선수별 +N 배지
+    document.querySelectorAll('#pitch .slot').forEach((slotElement) => {
+        const badgeElement = slotElement.querySelector('[data-chem-badge]');
+        if (!badgeElement) return;
+        const playerBonus = bonusBySlot.get(Number(slotElement.dataset.slotIndex));
+        const statBonusText = playerBonus?.statBonuses.map((bonus) => `${bonus.stat} +${bonus.value}`).join(', ') || '';
+        badgeElement.hidden = !playerBonus || !playerBonus.statBonuses.length;
+        badgeElement.textContent = playerBonus?.overallBonus ? `+${playerBonus.overallBonus}` : '+α';
+        badgeElement.title = statBonusText ? `팀컬러: ${statBonusText}` : '';
+    });
+
+    const bonusList = chemistry.playerBonuses;
+    const averageOverall = bonusList.length ? bonusList.reduce((sum, bonus) => sum + bonus.overallBonus, 0) / bonusList.length : 0;
+    findElement('#chem-status').textContent = `발동 ${chemistry.teamColors.length}개`;
+    findElement('#chem-total').innerHTML = `
+        <div class="tile"><div class="k">선수 평균 전체 능력치</div><div class="v num" style="color:var(--primary)">+${averageOverall.toFixed(1).replace(/\.0$/, '')}</div></div>
+        <div class="tile"><div class="k">케미 받는 선수</div><div class="v num">${bonusList.filter((bonus) => bonus.statBonuses.length).length}<small>/${bonusList.length}</small></div></div>`;
+
+    const memberNames = (teamColor) =>
+        teamColor.memberSlotIndexes
+            .map((slotIndex) => {
+                const slot = currentSquad.slots[slotIndex];
+                return escapeHtml(playerInfoBySpid.get(slot?.spid)?.name || formationPositions[slotIndex]?.[0] || '');
+            })
+            .join(', ');
+    const renderTeamColorRow = (teamColor, isNear) => {
+        const isApplied = bonusList.some((bonus) => bonus.appliedTeamColorIds.includes(teamColor.id));
+        const levelText = isNear ? `${teamColor.nextLevel.missing}명 더 넣으면 ${teamColor.nextLevel.level}단계` : `${teamColor.level}/${teamColor.maxLevel}단계`;
+        const nextText =
+            !isNear && teamColor.nextLevel ? `<div class="chem-next">+${teamColor.nextLevel.missing}명 → ${teamColor.nextLevel.level}단계: ${describeEffects(teamColor.nextLevel.effects)}</div>` : '';
+        return `<div class="chem-row ${isNear ? 'near' : ''} ${isApplied || isNear ? '' : 'overlap'}" data-chem-members="${teamColor.memberSlotIndexes.join(',')}">
+            ${teamColor.iconUrl ? `<img class="chem-icon" src="${escapeHtml(teamColor.iconUrl)}" alt="" loading="lazy">` : '<span class="chem-icon"></span>'}
+            <div class="chem-main">
+                <div class="chem-name"><span class="chip sm">${CATEGORY_LABEL[teamColor.category] || ''}</span> <b>${escapeHtml(teamColor.name)}</b> <span class="chem-level">${levelText}</span></div>
+                <div class="chem-effects">${describeEffects(isNear ? teamColor.nextLevel.effects : teamColor.effects)}</div>
+                <div class="chem-members dim">${teamColor.memberCount}명: ${memberNames(teamColor)}</div>
+                ${nextText}
+                ${!isNear && !isApplied ? '<div class="chem-members dim">같은 종류의 더 큰 팀컬러가 있어 실제 적용은 안 돼요</div>' : ''}
+            </div>
+        </div>`;
+    };
+    findElement('#chem-active').innerHTML = chemistry.teamColors.length
+        ? chemistry.teamColors.map((teamColor) => renderTeamColorRow(teamColor, false)).join('')
+        : '<div class="dim" style="font-size:13px">아직 발동한 팀컬러가 없어요. 같은 클럽·국가·시즌 선수를 3명 이상 모아 보세요.</div>';
+    findElement('#chem-near').innerHTML = chemistry.nearTeamColors.length
+        ? `<div class="chem-sub">조금만 더 모으면</div><div class="chem-list">${chemistry.nearTeamColors
+              .slice(0, 6)
+              .map((teamColor) => renderTeamColorRow(teamColor, true))
+              .join('')}</div>`
+        : '';
+    if (chemistry.failedSpids.length) findElement('#chem-status').textContent += ` · ${chemistry.failedSpids.length}명 정보 없음`;
+}
+
+// 팀컬러 행에 마우스를 올리면 해당 선수들을 피치에서 강조
+const chemistryCard = findElement('.chem-card');
+const highlightMembers = (rowElement) => {
+    const memberIndexes = new Set((rowElement?.dataset.chemMembers || '').split(',').filter(Boolean).map(Number));
+    document.querySelectorAll('#pitch .slot').forEach((slotElement) => {
+        slotElement.classList.toggle('chem-hit', memberIndexes.has(Number(slotElement.dataset.slotIndex)));
+        slotElement.classList.toggle('chem-dim', memberIndexes.size > 0 && !memberIndexes.has(Number(slotElement.dataset.slotIndex)));
+    });
+};
+chemistryCard.addEventListener('mouseover', (event) => highlightMembers(event.target.closest('[data-chem-members]')));
+chemistryCard.addEventListener('mouseleave', () => highlightMembers(null));
+chemistryCard.addEventListener('click', (event) => highlightMembers(event.target.closest('[data-chem-members]')));
 
 // ---------- 슬롯 클릭: 빈 슬롯은 선수 선택, 채워진 슬롯은 편집 ----------
 findElement('#pitch').addEventListener('click', (event) => {
